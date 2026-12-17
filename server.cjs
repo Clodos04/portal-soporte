@@ -981,6 +981,7 @@ app.post(['/api/tickets/:folio/adjuntos', '/tickets/:folio/adjuntos'], (req, res
     if (!Buffer.isBuffer(buffer) || buffer.length === 0) return res.status(400).json({ error: 'El archivo está vacío.' });
     let nombre = '';
     try { nombre = decodeURIComponent(String(req.headers['x-nombre-archivo'] || '')); } catch (e) { /* nombre inválido */ }
+    // eslint-disable-next-line no-control-regex -- se quitan a propósito los caracteres de control del nombre de archivo
     nombre = path.basename(nombre).replace(/[\x00-\x1f]/g, '').slice(0, 200);
     const extension = path.extname(nombre).toLowerCase();
     if (!nombre || !EXTENSIONES_ADJUNTO[extension]) {

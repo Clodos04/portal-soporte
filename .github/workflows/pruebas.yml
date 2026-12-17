@@ -16,6 +16,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Revisión de código (lint)
+        run: npm run lint
       - name: Pruebas del asistente y de seguridad (sin base de datos real)
         run: npm test
       - name: Compilación del portal

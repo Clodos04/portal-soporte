@@ -155,7 +155,7 @@ setTimeout(async () => {
     // --- errores sin detalles internos
     const mal = await fetch(`http://127.0.0.1:${PUERTO}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cliente }, body: '{esto no es json' });
     const txtMal = await mal.text();
-    ok(mal.status === 400 && /formato/.test(txtMal) && !/at \w|node_modules|server\.cjs/.test(txtMal), 'un JSON roto responde 400 sin mostrar el stack', `${mal.status} ${txtMal.slice(0, 80)}`);
+    ok(mal.status === 400 && /formato/.test(txtMal) && !/\bat \w|node_modules|server\.cjs/.test(txtMal), 'un JSON roto responde 400 sin mostrar el stack', `${mal.status} ${txtMal.slice(0, 80)}`);
 
     // --- límite de intentos por usuario (cada intento llega desde otra IP para saltar el límite por IP)
     let ultimo;

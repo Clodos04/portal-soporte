@@ -16,6 +16,7 @@ export const nombrePresentable = (nombre = '') => {
 // Conserva los saltos de línea y colapsa los espacios que dejan los emojis.
 export const sinEmojis = (texto = '') =>
   String(texto ?? '')
+    // eslint-disable-next-line no-misleading-character-class -- quita emojis y sus selectores de variación a propósito
     .replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}️‍]+[ \t]?/gu, '')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
