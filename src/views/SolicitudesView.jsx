@@ -421,6 +421,7 @@ function SolicitudesView({
             <Search size={15} strokeWidth={1.75} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
                         <input 
               type="text"
+              aria-label="Buscar solicitudes"
               placeholder="Folio, equipo, campaña, usuario…"
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}

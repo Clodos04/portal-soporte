@@ -52,9 +52,10 @@ function ColumnCustomizerModal({ activeColumns, availableColumns, columnLabels, 
         
         <div className="flex gap-8 p-6 flex-grow overflow-hidden">
           <div className="w-1/3 flex flex-col gap-4 border-r border-slate-700 pr-8">
-            <label className="block text-sm font-medium text-slate-300">Elementos Disponibles</label>
+            <label htmlFor="columnas-disponibles" className="block text-sm font-medium text-slate-300">Elementos Disponibles</label>
             <div className="flex gap-2">
               <select 
+                id="columnas-disponibles"
                 value={selectedToAdd}
                 onChange={(e) => setSelectedToAdd(e.target.value)}
                 className="w-full px-4 py-3 rounded-lg bg-slate-700 border border-slate-600 text-white outline-none"

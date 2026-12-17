@@ -406,6 +406,7 @@ function EditarSolicitudModal({ ticket = {}, user, usuarios = [], grupos = [], u
             </div>
             <input 
               type="text"
+              aria-label="Buscar nodo"
               placeholder="Escribe para buscar nodo (ej. B-02-250)…"
               value={busquedaNodo}
               onChange={(e) => setBusquedaNodo(e.target.value)}

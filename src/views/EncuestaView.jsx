@@ -81,7 +81,7 @@ function EncuestaView({ tickets, user, ticketEspecifico, onRegresar, onGuardarEn
             <label className="text-sm text-slate-200 flex-grow font-medium">
               1.- ¿Qué tan satisfecho están con la resolución de su requerimiento por parte de <span className="text-indigo-300 font-bold">{tecnicoNombre}</span>?
             </label>
-            <select value={p1} onChange={(e) => setP1(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
+            <select aria-label="Pregunta 1: satisfacción con la resolución" value={p1} onChange={(e) => setP1(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
               <option value="">Selecciona opcion</option>
               <option value="1">1 - Nada satisfecho</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5 - Muy satisfecho</option>
             </select>
@@ -91,7 +91,7 @@ function EncuestaView({ tickets, user, ticketEspecifico, onRegresar, onGuardarEn
             <label className="text-sm text-slate-200 flex-grow font-medium">
               2.- ¿Cómo califica la amabilidad de <span className="text-indigo-300 font-bold">{tecnicoNombre}</span>?
             </label>
-            <select value={p2} onChange={(e) => setP2(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
+            <select aria-label="Pregunta 2" value={p2} onChange={(e) => setP2(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
               <option value="">Selecciona opcion</option>
               <option value="1">1 - Nada satisfecho</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5 - Muy satisfecho</option>
             </select>
@@ -101,7 +101,7 @@ function EncuestaView({ tickets, user, ticketEspecifico, onRegresar, onGuardarEn
             <label className="text-sm text-slate-200 flex-grow font-medium">
               3.- ¿Cómo califica el conocimiento de <span className="text-indigo-300 font-bold">{tecnicoNombre}</span>?
             </label>
-            <select value={p3} onChange={(e) => setP3(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
+            <select aria-label="Pregunta 3" value={p3} onChange={(e) => setP3(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
               <option value="">Selecciona opcion</option>
               <option value="1">1 - Nada satisfecho</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5 - Muy satisfecho</option>
             </select>
