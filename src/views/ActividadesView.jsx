@@ -231,7 +231,7 @@ function ActividadesView({ user, usuarios = [] }) {
 
       {form && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" role="dialog" aria-modal="true" aria-label={form.id ? 'Editar actividad' : 'Nueva actividad'}>
-          <EscCierra onCerrar={() => setForm(null)} />
+          <EscCierra onCerrar={() => { if (!form.titulo.trim() && !form.descripcion.trim() && form.items.every(i => !i.texto.trim())) setForm(null); }} />
           <form onSubmit={guardar} className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-slate-800 border border-slate-700 rounded-2xl p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-white">{form.id ? 'Editar actividad' : 'Nueva actividad'}</h2>
