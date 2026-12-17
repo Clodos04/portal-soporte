@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 
 import Header from './components/Header';
 import Menu from './components/Menu';
@@ -11,22 +11,25 @@ import Dashboard from './views/Dashboard';
 import SolicitudesView from './views/SolicitudesView';
 import NuevaSolicitudView from './views/NuevaSolicitudView';
 import LiveChatView from './views/LiveChatView'; 
-import EncuestaView from './views/EncuestaView';
-import GuiaTicketsView from './views/GuiaTicketsView';
-import AdminReportesView from './views/AdminReportesView';
-import CentinelaDetallesView from './views/CentinelaDetallesView';
-import BuzonSugerenciasView from './views/BuzonSugerenciasView';
-import AdminAsistenteView from './views/AdminAsistenteView';
 import AlertaIncidenteMasivo from './components/AlertaIncidenteMasivo';
 import AlertaUrgentesFueraHorario from './components/AlertaUrgentesFueraHorario';
-import ActividadesView from './views/ActividadesView';
 
-import AdminGruposView from './views/AdminGruposView';
-import AdminUsuariosView from './views/AdminUsuariosView';
-import AdminCategoriasView from './views/AdminCategoriasView';
-import AdminSubcategoriasView from './views/AdminSubcategoriasView';
-import AdminCampanasView from './views/AdminCampanasView';
 import Buscador from './components/Buscador';
+import { EsqueletoPanel } from './components/Estados';
+
+// Pantallas que no se usan al entrar: se descargan solo cuando alguien las abre
+const AdminReportesView = lazy(() => import('./views/AdminReportesView'));
+const CentinelaDetallesView = lazy(() => import('./views/CentinelaDetallesView'));
+const BuzonSugerenciasView = lazy(() => import('./views/BuzonSugerenciasView'));
+const AdminAsistenteView = lazy(() => import('./views/AdminAsistenteView'));
+const ActividadesView = lazy(() => import('./views/ActividadesView'));
+const AdminGruposView = lazy(() => import('./views/AdminGruposView'));
+const AdminUsuariosView = lazy(() => import('./views/AdminUsuariosView'));
+const AdminCategoriasView = lazy(() => import('./views/AdminCategoriasView'));
+const AdminSubcategoriasView = lazy(() => import('./views/AdminSubcategoriasView'));
+const AdminCampanasView = lazy(() => import('./views/AdminCampanasView'));
+const GuiaTicketsView = lazy(() => import('./views/GuiaTicketsView'));
+const EncuestaView = lazy(() => import('./views/EncuestaView'));
 import useTema from './hooks/useTema';
 import useNotificaciones from './hooks/useNotificaciones';
 import useDatosPortal from './hooks/useDatosPortal';
@@ -482,6 +485,7 @@ function App() {
           </>
         )}
         <div key={currentView} className="animate-entrada">
+        <Suspense fallback={<EsqueletoPanel />}>
         {currentView === 'inicio' && (
           <Dashboard 
             historial={historial}
@@ -630,6 +634,7 @@ function App() {
         )}
 
         {currentView === 'guia-tickets' && <GuiaTicketsView />}
+        </Suspense>
         </div>
       </main>
       </div>
