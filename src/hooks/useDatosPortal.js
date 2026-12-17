@@ -3,7 +3,10 @@ import { io } from 'socket.io-client';
 
 // Datos del portal (tickets, usuarios, grupos, campañas, categorías, encuestas) y conexión en tiempo real.
 // Solo carga cuando hay sesión iniciada. Socket.io avisa cada cambio y se recargan los tickets.
+// El servidor manda cada aviso solo a quien le corresponde (soporte recibe todos).
 const DIAS_RECIENTES = 90;
+// Mismo usuario sin importar mayúsculas ni espacios (igual que el servidor al elegir a quién avisar)
+const mismoUsuario = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 export default function useDatosPortal({ isLoggedIn, user, reproducirAlerta }) {
   const [tickets, setTickets] = useState([]);
@@ -93,8 +96,9 @@ export default function useDatosPortal({ isLoggedIn, user, reproducirAlerta }) {
     });
 
     // Aviso al autor de una sugerencia / reporte cuando el administrador la responde o cambia su estatus
+    // (soporte también recibe este evento: solo suena para el autor)
     socket.on('buzonRespondido', (data) => {
-      if (!data || !data.username || data.username !== userRef.current?.username) return;
+      if (!data || !data.username || !mismoUsuario(data.username, userRef.current?.username)) return;
       reproducirAlerta(data.estatus === 'APLICADO'
         ? '¡Tu sugerencia fue APLICADA! Gracias por ayudarnos a mejorar.'
         : `Tu ${String(data.tipo || 'sugerencia').toLowerCase()} del Buzón fue ${data.conRespuesta ? 'respondida' : 'actualizada'} (${data.estatus}).`);
