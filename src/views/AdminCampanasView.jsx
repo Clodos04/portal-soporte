@@ -53,13 +53,13 @@ function AdminCampanasView({ campanas = [], setCampanas }) {
 
       <div className="bg-slate-800 rounded-xl shadow-lg border border-slate-700 p-6 space-y-6">
         
-        <form onSubmit={handleAgregar} className="flex gap-4">
+        <form onSubmit={handleAgregar} className="flex flex-col sm:flex-row gap-4">
           <input aria-label="Nombre de la nueva campaña" 
             type="text"
             placeholder="Nombre de la nueva campaña (ej. *111R10)"
             value={nuevaCampana}
             onChange={(e) => setNuevaCampana(e.target.value)}
-            className="flex-grow px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500 transition-colors"
+            className="flex-grow min-w-0 px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500 transition-colors"
           />
           <button 
             type="submit"
