@@ -3,6 +3,7 @@ import { io } from 'socket.io-client';
 import { ClipboardCheck, Plus, Trash2, Pencil, X, CalendarDays, UserRound, Check } from 'lucide-react';
 import { EstadoVacio } from '../components/Estados';
 import { useAvisos } from '../components/Avisos';
+import EscCierra from '../components/EscCierra';
 
 // Actividades: listas de tareas (checklist) que un técnico le asigna a otro (o a sí mismo).
 // Solo la ve soporte. El asignado marca los pasos; quien la creó la edita o la elimina.
@@ -230,6 +231,7 @@ function ActividadesView({ user, usuarios = [] }) {
 
       {form && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" role="dialog" aria-modal="true" aria-label={form.id ? 'Editar actividad' : 'Nueva actividad'}>
+          <EscCierra onCerrar={() => setForm(null)} />
           <form onSubmit={guardar} className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-slate-800 border border-slate-700 rounded-2xl p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-white">{form.id ? 'Editar actividad' : 'Nueva actividad'}</h2>

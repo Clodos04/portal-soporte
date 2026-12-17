@@ -258,8 +258,8 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
 
       <div className="bg-slate-800 p-5 rounded-xl border border-slate-700 grid grid-cols-1 md:grid-cols-3 gap-4 shadow-lg">
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">Filtrar por Campaña:</label>
-          <select 
+          <label htmlFor="supervisorpanel-campo-1" className="block text-xs font-medium text-slate-300 mb-1">Filtrar por Campaña:</label>
+          <select id="supervisorpanel-campo-1" 
             value={filtroCampana} 
             onChange={(e) => setFiltroCampana(e.target.value)}
             className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500"
@@ -272,8 +272,8 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">Filtrar por Técnico / Asesor:</label>
-          <select 
+          <label htmlFor="supervisorpanel-campo-2" className="block text-xs font-medium text-slate-300 mb-1">Filtrar por Técnico / Asesor:</label>
+          <select id="supervisorpanel-campo-2" 
             value={filtroTecnico} 
             onChange={(e) => setFiltroTecnico(e.target.value)}
             className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500"
@@ -286,8 +286,8 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1">Buscar por Folio o Asunto:</label>
-          <input 
+          <label htmlFor="supervisorpanel-campo-3" className="block text-xs font-medium text-slate-300 mb-1">Buscar por Folio o Asunto:</label>
+          <input id="supervisorpanel-campo-3" 
             type="text" 
             placeholder="Ej. TICKET-001 o impresora…" 
             value={busquedaFolio}

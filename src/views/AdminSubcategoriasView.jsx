@@ -241,20 +241,20 @@ function AdminSubcategoriasView({ categoria, categorias, setCategorias, user, on
                 </div>
                 <form onSubmit={guardarElemento} className="space-y-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-300 mb-1">Nombre del Elemento:</label>
-                    <input type="text" required value={nombreElemento} onChange={(e) => setNombreElemento(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500" />
+                    <label htmlFor="adminsubcategorias-campo-1" className="block text-xs font-medium text-slate-300 mb-1">Nombre del Elemento:</label>
+                    <input id="adminsubcategorias-campo-1" type="text" required value={nombreElemento} onChange={(e) => setNombreElemento(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500" />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-300 mb-1">Prioridad:</label>
-                    <select value={prioridad} onChange={(e) => setPrioridad(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500">
+                    <label htmlFor="adminsubcategorias-campo-2" className="block text-xs font-medium text-slate-300 mb-1">Prioridad:</label>
+                    <select id="adminsubcategorias-campo-2" value={prioridad} onChange={(e) => setPrioridad(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500">
                       <option value="BAJA">BAJA</option>
                       <option value="MEDIA">MEDIA</option>
                       <option value="ALTA">ALTA</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-300 mb-1">Impacto:</label>
-                    <select value={impacto} onChange={(e) => setImpacto(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500">
+                    <label htmlFor="adminsubcategorias-campo-3" className="block text-xs font-medium text-slate-300 mb-1">Impacto:</label>
+                    <select id="adminsubcategorias-campo-3" value={impacto} onChange={(e) => setImpacto(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500">
                       <option value="MENOR">MENOR</option>
                       <option value="GENERAL">GENERAL</option>
                       <option value="SIGNIFICATIVO">SIGNIFICATIVO</option>
@@ -262,8 +262,8 @@ function AdminSubcategoriasView({ categoria, categorias, setCategorias, user, on
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-300 mb-1">SLA en Minutos:</label>
-                    <input type="number" required value={sla} onChange={(e) => setSla(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500" />
+                    <label htmlFor="adminsubcategorias-campo-4" className="block text-xs font-medium text-slate-300 mb-1">SLA en Minutos:</label>
+                    <input id="adminsubcategorias-campo-4" type="number" required value={sla} onChange={(e) => setSla(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500" />
                   </div>
                   <div className="flex items-center gap-6 bg-slate-900/50 p-3 rounded-lg border border-slate-700">
                     <span className="text-xs font-medium">Estatus:</span>
@@ -356,8 +356,8 @@ function AdminSubcategoriasView({ categoria, categorias, setCategorias, user, on
         <form onSubmit={guardarSubcategoria} className="p-8 space-y-6">
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-bold text-slate-300 mb-2">Nombre de la Subcategoría:</label>
-              <input type="text" required value={formNombre} onChange={(e) => setFormNombre(e.target.value)} placeholder="Ej. DIADEMA" className="w-full px-4 py-2.5 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
+              <label htmlFor="adminsubcategorias-campo-5" className="block text-sm font-bold text-slate-300 mb-2">Nombre de la Subcategoría:</label>
+              <input id="adminsubcategorias-campo-5" type="text" required value={formNombre} onChange={(e) => setFormNombre(e.target.value)} placeholder="Ej. DIADEMA" className="w-full px-4 py-2.5 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
             </div>
             <div className="flex items-center gap-6 bg-slate-900/50 p-4 rounded-lg border border-slate-700">
               <span className="text-sm font-bold">Estatus:</span>

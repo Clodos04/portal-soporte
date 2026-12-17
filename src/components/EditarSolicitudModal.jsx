@@ -235,8 +235,8 @@ function EditarSolicitudModal({ ticket = {}, user, usuarios = [], grupos = [], u
         <form onSubmit={handleSubmit} className="p-5 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4 content-start overflow-y-auto flex-grow">
           
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">Estado:</label>
-            <select 
+            <label htmlFor="editarsolicitud-campo-1" className="block text-xs font-medium text-slate-300 mb-1.5">Estado:</label>
+            <select id="editarsolicitud-campo-1" 
               value={estatus} 
               disabled={esCliente}
               onChange={(e) => setEstatus(e.target.value)} 
@@ -249,8 +249,8 @@ function EditarSolicitudModal({ ticket = {}, user, usuarios = [], grupos = [], u
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">Grupo Asignado:</label>
-            <select 
+            <label htmlFor="editarsolicitud-campo-2" className="block text-xs font-medium text-slate-300 mb-1.5">Grupo Asignado:</label>
+            <select id="editarsolicitud-campo-2" 
               value={grupo} 
               disabled={esCliente}
               onChange={(e) => { setGrupo(e.target.value); }} 
@@ -264,8 +264,8 @@ function EditarSolicitudModal({ ticket = {}, user, usuarios = [], grupos = [], u
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">Técnico / Usuario Asignado:</label>
-            <select 
+            <label htmlFor="editarsolicitud-campo-3" className="block text-xs font-medium text-slate-300 mb-1.5">Técnico / Usuario Asignado:</label>
+            <select id="editarsolicitud-campo-3" 
               value={tecnico} 
               disabled={esCliente}
               onChange={handleCambioTecnico} 
@@ -290,8 +290,8 @@ function EditarSolicitudModal({ ticket = {}, user, usuarios = [], grupos = [], u
           ) : (
             <>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Categoría:</label>
-                <select 
+                <label htmlFor="editarsolicitud-campo-4" className="block text-xs font-medium text-slate-300 mb-1.5">Categoría:</label>
+                <select id="editarsolicitud-campo-4" 
                   value={categoria} 
                   disabled={esCliente}
                   onChange={(e) => { setCategoria(e.target.value); setSubcategoria(''); setElemento(''); }} 
@@ -307,8 +307,8 @@ function EditarSolicitudModal({ ticket = {}, user, usuarios = [], grupos = [], u
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Sub-Categoría:</label>
-                <select 
+                <label htmlFor="editarsolicitud-campo-5" className="block text-xs font-medium text-slate-300 mb-1.5">Sub-Categoría:</label>
+                <select id="editarsolicitud-campo-5" 
                   value={subcategoria} 
                   disabled={esCliente}
                   onChange={(e) => { setSubcategoria(e.target.value); setElemento(''); }} 
@@ -322,8 +322,8 @@ function EditarSolicitudModal({ ticket = {}, user, usuarios = [], grupos = [], u
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Elemento:</label>
-                <select 
+                <label htmlFor="editarsolicitud-campo-6" className="block text-xs font-medium text-slate-300 mb-1.5">Elemento:</label>
+                <select id="editarsolicitud-campo-6" 
                   value={elemento} 
                   disabled={esCliente}
                   onChange={(e) => setElemento(e.target.value)} 
@@ -360,8 +360,8 @@ function EditarSolicitudModal({ ticket = {}, user, usuarios = [], grupos = [], u
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">Resolución / Comentarios:</label>
-            <textarea 
+            <label htmlFor="editarsolicitud-campo-7" className="block text-xs font-medium text-slate-300 mb-1.5">Resolución / Comentarios:</label>
+            <textarea id="editarsolicitud-campo-7" 
               rows="3" 
               value={resolucion} 
               disabled={esCliente}
