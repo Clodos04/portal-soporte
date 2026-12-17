@@ -170,8 +170,8 @@ function AdminCategoriasView({ categorias = [], setCategorias, user, onVerSubcat
       <form onSubmit={guardarCategoria} className="p-8 space-y-6">
         <div className="space-y-5">
           <div>
-            <label className="block text-sm font-bold text-slate-300 mb-2">Nombre de la Categoría:</label>
-            <input 
+            <label htmlFor="admincategorias-campo-1" className="block text-sm font-bold text-slate-300 mb-2">Nombre de la Categoría:</label>
+            <input id="admincategorias-campo-1" 
               type="text" 
               required
               value={formNombre} 

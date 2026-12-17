@@ -209,49 +209,49 @@ function AdminUsuariosView({ grupos: gruposProp = [], usuarios = [], setUsuarios
       <form onSubmit={guardarUsuario} className="p-8 space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Nombre:</label>
-            <input type="text" required value={formNombre} onChange={(e) => setFormNombre(e.target.value)} placeholder="Ej. JUAN" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
+            <label htmlFor="adminusuarios-campo-1" className="block text-xs font-medium text-slate-300 mb-1">Nombre:</label>
+            <input id="adminusuarios-campo-1" type="text" required value={formNombre} onChange={(e) => setFormNombre(e.target.value)} placeholder="Ej. JUAN" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Apellido Paterno:</label>
-            <input type="text" required value={formPaterno} onChange={(e) => setFormPaterno(e.target.value)} placeholder="Ej. PÉREZ" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
+            <label htmlFor="adminusuarios-campo-2" className="block text-xs font-medium text-slate-300 mb-1">Apellido Paterno:</label>
+            <input id="adminusuarios-campo-2" type="text" required value={formPaterno} onChange={(e) => setFormPaterno(e.target.value)} placeholder="Ej. PÉREZ" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Apellido Materno:</label>
-            <input type="text" value={formMaterno} onChange={(e) => setFormMaterno(e.target.value)} placeholder="Ej. LÓPEZ" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
+            <label htmlFor="adminusuarios-campo-3" className="block text-xs font-medium text-slate-300 mb-1">Apellido Materno:</label>
+            <input id="adminusuarios-campo-3" type="text" value={formMaterno} onChange={(e) => setFormMaterno(e.target.value)} placeholder="Ej. LÓPEZ" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Nombre de Usuario (Username):</label>
-            <input type="text" required value={formUsername} onChange={(e) => setFormUsername(e.target.value)} placeholder="Ej. jperez" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
+            <label htmlFor="adminusuarios-campo-4" className="block text-xs font-medium text-slate-300 mb-1">Nombre de Usuario (Username):</label>
+            <input id="adminusuarios-campo-4" type="text" required value={formUsername} onChange={(e) => setFormUsername(e.target.value)} placeholder="Ej. jperez" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Contraseña:</label>
-            <input type="password" required={!usuarioActual} value={formPassword} onChange={(e) => setFormPassword(e.target.value)} placeholder={usuarioActual ? "Dejar en blanco para mantener" : "Contraseña"} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
+            <label htmlFor="adminusuarios-campo-5" className="block text-xs font-medium text-slate-300 mb-1">Contraseña:</label>
+            <input id="adminusuarios-campo-5" type="password" required={!usuarioActual} value={formPassword} onChange={(e) => setFormPassword(e.target.value)} placeholder={usuarioActual ? "Dejar en blanco para mantener" : "Contraseña"} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Nivel / Rol:</label>
-            <select value={formNivel} onChange={(e) => setFormNivel(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none cursor-pointer">
+            <label htmlFor="adminusuarios-campo-6" className="block text-xs font-medium text-slate-300 mb-1">Nivel / Rol:</label>
+            <select id="adminusuarios-campo-6" value={formNivel} onChange={(e) => setFormNivel(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none cursor-pointer">
               <option value="CLIENTE">CLIENTE</option>
               <option value="ADMINISTRADOR">ADMINISTRADOR</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Campaña:</label>
-            <select value={formCampana} onChange={(e) => setFormCampana(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none cursor-pointer">
+            <label htmlFor="adminusuarios-campo-7" className="block text-xs font-medium text-slate-300 mb-1">Campaña:</label>
+            <select id="adminusuarios-campo-7" value={formCampana} onChange={(e) => setFormCampana(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none cursor-pointer">
               {listaCampanas.map((camp, idx) => (
                 <option key={idx} value={camp}>{camp}</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Estatus:</label>
-            <select value={formEstatus} onChange={(e) => setFormEstatus(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none cursor-pointer">
+            <label htmlFor="adminusuarios-campo-8" className="block text-xs font-medium text-slate-300 mb-1">Estatus:</label>
+            <select id="adminusuarios-campo-8" value={formEstatus} onChange={(e) => setFormEstatus(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none cursor-pointer">
               <option value="ACTIVO">ACTIVO</option>
               <option value="BAJA">BAJA</option>
             </select>

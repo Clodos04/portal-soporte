@@ -599,8 +599,8 @@ function AsistenteTipificacionView({ categorias = [], campanas = [], equipos = [
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">Área (Campaña):</label>
-                    <select value={campanaSeleccionadaId} onChange={(e) => setCampanaSeleccionadaId(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs outline-none">
+                    <label htmlFor="asistentetipificacion-campo-1" className="block text-xs font-bold text-slate-300 mb-1">Área (Campaña):</label>
+                    <select id="asistentetipificacion-campo-1" value={campanaSeleccionadaId} onChange={(e) => setCampanaSeleccionadaId(e.target.value)} className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-white text-xs outline-none">
                       <option value="">Seleccione Campaña</option>
                       {campanas.map((camp) => (
                         <option key={camp.idcamp} value={camp.idcamp}>{camp.nombre}</option>
@@ -608,16 +608,16 @@ function AsistenteTipificacionView({ categorias = [], campanas = [], equipos = [
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-300 mb-1">Nombre (Usuario Logueado):</label>
-                    <input type="text" value={user?.name || 'VALERIA GOMEZ'} readOnly className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-indigo-300 text-xs font-bold cursor-not-allowed" />
+                    <label htmlFor="asistentetipificacion-campo-2" className="block text-xs font-bold text-slate-300 mb-1">Nombre (Usuario Logueado):</label>
+                    <input id="asistentetipificacion-campo-2" type="text" value={user?.name || 'VALERIA GOMEZ'} readOnly className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-indigo-300 text-xs font-bold cursor-not-allowed" />
                   </div>
                 </div>
 
                 {tipoReporte !== 'CENTINELA' ? (
                   <>
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Asunto:</label>
-                      <input 
+                      <label htmlFor="asistentetipificacion-campo-3" className="block text-xs font-bold text-slate-300 mb-1">Asunto:</label>
+                      <input id="asistentetipificacion-campo-3" 
                         type="text" 
                         placeholder="Breve resumen del problema…"
                         value={asunto}
@@ -627,8 +627,8 @@ function AsistenteTipificacionView({ categorias = [], campanas = [], equipos = [
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-300 mb-1">Descripción:</label>
-                      <textarea 
+                      <label htmlFor="asistentetipificacion-campo-4" className="block text-xs font-bold text-slate-300 mb-1">Descripción:</label>
+                      <textarea id="asistentetipificacion-campo-4" 
                         rows="2" 
                         placeholder="Detalla los síntomas o pasos para reproducir el fallo…"
                         value={descripcion}
@@ -673,8 +673,8 @@ function AsistenteTipificacionView({ categorias = [], campanas = [], equipos = [
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1">Adjuntar Archivo:</label>
-                  <input 
+                  <label htmlFor="asistentetipificacion-campo-5" className="block text-xs font-bold text-slate-300 mb-1">Adjuntar Archivo:</label>
+                  <input id="asistentetipificacion-campo-5" 
                     type="file" 
                     accept={TIPOS_ADJUNTO}
                     onChange={(e) => { const f = e.target.files[0]; const problema = validarAdjunto(f); if (problema) { setErrorDuplicado(problema); e.target.value = ''; setArchivo(null); } else setArchivo(f || null); }}

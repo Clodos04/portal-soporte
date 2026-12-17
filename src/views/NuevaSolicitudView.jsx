@@ -244,8 +244,8 @@ function NuevaSolicitudView({ user, usuarios = [], grupos = [], usuariosPorGrupo
             {!esClienteForm && (
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Estado:</label>
-                <select value={estado} onChange={(e) => setEstado(e.target.value)} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
+                <label htmlFor="nuevasolicitud-campo-1" className="block text-xs font-medium text-slate-300 mb-1.5">Estado:</label>
+                <select id="nuevasolicitud-campo-1" value={estado} onChange={(e) => setEstado(e.target.value)} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
                   <option value="ABIERTO">ABIERTO</option>
                   <option value="EN PROCESO">EN PROCESO</option>
                   <option value="CERRADO">CERRADO</option>
@@ -253,8 +253,8 @@ function NuevaSolicitudView({ user, usuarios = [], grupos = [], usuariosPorGrupo
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Grupo Asignado:</label>
-                <select value={grupo} onChange={(e) => { setGrupo(e.target.value); setUsuarioAsignado('Sin Asignar'); }} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
+                <label htmlFor="nuevasolicitud-campo-2" className="block text-xs font-medium text-slate-300 mb-1.5">Grupo Asignado:</label>
+                <select id="nuevasolicitud-campo-2" value={grupo} onChange={(e) => { setGrupo(e.target.value); setUsuarioAsignado('Sin Asignar'); }} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
                   <option value="">Seleccione Grupo</option>
                   {grupos.map((g, idx) => (
                     <option key={idx} value={g}>{g}</option>
@@ -263,8 +263,8 @@ function NuevaSolicitudView({ user, usuarios = [], grupos = [], usuariosPorGrupo
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Técnico / Usuario asignado:</label>
-                <select value={usuarioAsignado} onChange={(e) => setUsuarioAsignado(e.target.value)} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
+                <label htmlFor="nuevasolicitud-campo-3" className="block text-xs font-medium text-slate-300 mb-1.5">Técnico / Usuario asignado:</label>
+                <select id="nuevasolicitud-campo-3" value={usuarioAsignado} onChange={(e) => setUsuarioAsignado(e.target.value)} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
                   <option value="Sin Asignar">Sin Asignar</option>
                   {tecnicosDisponibles.map((tec, idx) => (
                     <option key={idx} value={tec}>{tec}</option>
@@ -287,8 +287,8 @@ function NuevaSolicitudView({ user, usuarios = [], grupos = [], usuariosPorGrupo
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Categoría:</label>
-                <select value={categoria} onChange={handleCambioCategoria} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
+                <label htmlFor="nuevasolicitud-campo-4" className="block text-xs font-medium text-slate-400 mb-1">Categoría:</label>
+                <select id="nuevasolicitud-campo-4" value={categoria} onChange={handleCambioCategoria} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
                   <option value="">Seleccione Categoría</option>
                   {categoriasActivas.map((cat, idx) => (
                     <option key={cat.id || idx} value={cat.nombre}>{cat.nombre}</option>
@@ -297,8 +297,8 @@ function NuevaSolicitudView({ user, usuarios = [], grupos = [], usuariosPorGrupo
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Sub-Categoría:</label>
-                <select value={subCategoria} onChange={handleCambioSubcategoria} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
+                <label htmlFor="nuevasolicitud-campo-5" className="block text-xs font-medium text-slate-400 mb-1">Sub-Categoría:</label>
+                <select id="nuevasolicitud-campo-5" value={subCategoria} onChange={handleCambioSubcategoria} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
                   <option value="">Seleccione Sub-Categoría</option>
                   {subcategoriasDisponibles.map((sub, idx) => (
                     <option key={sub.id || idx} value={sub.nombre}>{sub.nombre}</option>
@@ -307,8 +307,8 @@ function NuevaSolicitudView({ user, usuarios = [], grupos = [], usuariosPorGrupo
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Elemento:</label>
-                <select value={elemento} onChange={(e) => setElemento(e.target.value)} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
+                <label htmlFor="nuevasolicitud-campo-6" className="block text-xs font-medium text-slate-400 mb-1">Elemento:</label>
+                <select id="nuevasolicitud-campo-6" value={elemento} onChange={(e) => setElemento(e.target.value)} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
                   <option value="">Seleccione Elemento</option>
                   {elementosDisponibles.map((elem, idx) => (
                     <option key={elem.id || idx} value={elem.nombre}>{elem.nombre}</option>
@@ -323,8 +323,8 @@ function NuevaSolicitudView({ user, usuarios = [], grupos = [], usuariosPorGrupo
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Área (Campaña):</label>
-                <select value={campanaSeleccionadaId} onChange={handleCambioCampana} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
+                <label htmlFor="nuevasolicitud-campo-7" className="block text-xs font-medium text-slate-300 mb-1.5">Área (Campaña):</label>
+                <select id="nuevasolicitud-campo-7" value={campanaSeleccionadaId} onChange={handleCambioCampana} className="w-full px-3 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500 transition-colors">
                   <option value="">Seleccione Campaña</option>
                   {campanasBD.map((camp) => (
                     <option key={camp.idcamp} value={camp.idcamp}>{camp.nombre}</option>
@@ -333,8 +333,8 @@ function NuevaSolicitudView({ user, usuarios = [], grupos = [], usuariosPorGrupo
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1.5">Nombre (Usuario Logueado):</label>
-                <input 
+                <label htmlFor="nuevasolicitud-campo-8" className="block text-xs font-medium text-slate-300 mb-1.5">Nombre (Usuario Logueado):</label>
+                <input id="nuevasolicitud-campo-8" 
                   type="text" 
                   value={nombreCliente} 
                   readOnly 
@@ -416,8 +416,8 @@ function NuevaSolicitudView({ user, usuarios = [], grupos = [], usuariosPorGrupo
           </div>
 
           <div className="pt-2">
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">Adjuntar Archivo:</label>
-            <input 
+            <label htmlFor="nuevasolicitud-campo-9" className="block text-xs font-medium text-slate-300 mb-1.5">Adjuntar Archivo:</label>
+            <input id="nuevasolicitud-campo-9" 
               type="file" 
               accept={TIPOS_ADJUNTO}
               onChange={(e) => { const f = e.target.files[0]; const problema = validarAdjunto(f); if (problema) { avisar(problema, 'error'); e.target.value = ''; setArchivo(null); } else setArchivo(f || null); }}

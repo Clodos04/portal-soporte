@@ -108,28 +108,28 @@ function EncuestaView({ tickets, user, ticketEspecifico, onRegresar, onGuardarEn
           </div>
 
           <div className="flex flex-col md:flex-row justify-between items-center gap-4 bg-slate-900/40 p-4 rounded-lg border border-slate-700/60">
-            <label className="text-sm text-slate-200 flex-grow font-medium">
+            <label htmlFor="encuesta-campo-1" className="text-sm text-slate-200 flex-grow font-medium">
               4.- ¿Qué tan fácil fue el proceso de resolución de su requerimiento?
             </label>
-            <select value={p4} onChange={(e) => setP4(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
+            <select id="encuesta-campo-1" value={p4} onChange={(e) => setP4(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
               <option value="">Selecciona opcion</option>
               <option value="1">1 - Muy fácil</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5 - Muy difícil</option>
             </select>
           </div>
 
           <div className="flex flex-col md:flex-row justify-between items-center gap-4 bg-slate-900/40 p-4 rounded-lg border border-slate-700/60">
-            <label className="text-sm text-slate-200 flex-grow font-medium">
+            <label htmlFor="encuesta-campo-2" className="text-sm text-slate-200 flex-grow font-medium">
               5.- ¿Considera que se resolvió su requerimiento / trámite?
             </label>
-            <select value={p5} onChange={(e) => setP5(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
+            <select id="encuesta-campo-2" value={p5} onChange={(e) => setP5(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
               <option value="">Selecciona opcion</option>
               <option value="Si">Sí</option><option value="No">No</option><option value="Parcialmente">Parcialmente</option>
             </select>
           </div>
 
           <div className="space-y-2 pt-2">
-            <label className="block text-sm font-bold text-slate-300">¿Qué podríamos hacer mejor la próxima vez?</label>
-            <textarea rows="3" value={comentarios} onChange={(e) => setComentarios(e.target.value)} placeholder="Escribe tus sugerencias…" className="w-full px-4 py-3 rounded-lg bg-slate-900 border border-slate-700 text-white placeholder-slate-500 outline-none resize-none text-sm"></textarea>
+            <label htmlFor="encuesta-campo-3" className="block text-sm font-bold text-slate-300">¿Qué podríamos hacer mejor la próxima vez?</label>
+            <textarea id="encuesta-campo-3" rows="3" value={comentarios} onChange={(e) => setComentarios(e.target.value)} placeholder="Escribe tus sugerencias…" className="w-full px-4 py-3 rounded-lg bg-slate-900 border border-slate-700 text-white placeholder-slate-500 outline-none resize-none text-sm"></textarea>
           </div>
 
           {errorEnvio && (
