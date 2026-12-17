@@ -735,7 +735,7 @@ function AdminAsistenteView() {
         <h1 className="text-2xl font-semibold text-white tracking-tight flex items-center gap-2"><Bot size={22} strokeWidth={1.75} /> Asistente del chat</h1>
         <p className="text-slate-400 text-sm mt-1">Mide qué consejos resuelven los problemas sin visita del técnico y edita los textos que ve el agente, con imagen opcional.</p>
       </div>
-      <div className="flex gap-2" role="tablist">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Secciones del asistente">
         {[['resultados', 'Resultados'], ['consejos', 'Consejos'], ['simulador', 'Simulador'], ['ajustes', 'Ajustes']].map(([id, t]) => (
           <button key={id} role="tab" aria-selected={pestana === id} onClick={() => setPestana(id)}
             className={`px-4 py-2 rounded-lg text-sm border cursor-pointer transition-colors ${pestana === id ? 'bg-slate-700 border-slate-500 text-white' : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'}`}>{t}</button>

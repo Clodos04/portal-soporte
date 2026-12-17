@@ -58,17 +58,18 @@ export function AvisosProvider({ children }) {
 
   useEffect(() => {
     if (!confirmacion) return;
-    const alTeclear = (e) => { if (e.key === 'Escape') responder(false); };
-    window.addEventListener('keydown', alTeclear);
-    return () => window.removeEventListener('keydown', alTeclear);
+    // En captura y deteniendo el evento: un solo Esc cancela solo la confirmación, no la ventana que está debajo
+    const alTeclear = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); responder(false); } };
+    window.addEventListener('keydown', alTeclear, true);
+    return () => window.removeEventListener('keydown', alTeclear, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [confirmacion]);
 
   useEffect(() => {
     if (!clavePedida) return;
-    const alTeclear = (e) => { if (e.key === 'Escape') responderClave(null); };
-    window.addEventListener('keydown', alTeclear);
-    return () => window.removeEventListener('keydown', alTeclear);
+    const alTeclear = (e) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); responderClave(null); } };
+    window.addEventListener('keydown', alTeclear, true);
+    return () => window.removeEventListener('keydown', alTeclear, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clavePedida]);
 

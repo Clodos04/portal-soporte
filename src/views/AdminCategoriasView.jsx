@@ -195,6 +195,7 @@ function AdminCategoriasView({ categorias = [], setCategorias, user, onVerSubcat
               <div className="flex items-center gap-2">
                 <input 
                   type="number" 
+                  aria-label="Horas de SLA"
                   min="1" 
                   max="720"
                   required

@@ -16,13 +16,13 @@ function AdminGruposView({ grupos, onAgregarGrupo, onEliminarGrupo }) {
     <div className="animate-fade-in max-w-4xl mx-auto space-y-6">
       <h1 className="text-2xl font-semibold text-white tracking-tight">Administración de Grupos</h1>
       
-      <form onSubmit={handleAdd} className="bg-slate-800 p-6 rounded-xl border border-slate-700 flex gap-4">
+      <form onSubmit={handleAdd} className="bg-slate-800 p-6 rounded-xl border border-slate-700 flex flex-col sm:flex-row gap-4">
         <input aria-label="Nombre del nuevo grupo" 
           type="text" 
           value={nuevoGrupo} 
           onChange={(e) => setNuevoGrupo(e.target.value)} 
           placeholder="Nombre del nuevo grupo…" 
-          className="flex-grow px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white outline-none focus:ring-2 focus:ring-indigo-500"
+          className="flex-grow min-w-0 px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white outline-none focus:ring-2 focus:ring-indigo-500"
         />
         <button type="submit" className="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-2.5 rounded-lg font-bold transition-colors">
           + Agregar Grupo

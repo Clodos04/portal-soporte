@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { nombrePresentable, normalizarTexto, perteneceAGrupo, listaDeGrupos } from '../utils/texto';
 import { EstadoVacio } from '../components/Estados';
 import EtiquetaEstatus from '../components/EtiquetaEstatus';
@@ -9,6 +9,8 @@ import VistasGuardadas from '../components/VistasGuardadas';
 import { calcularSLA as calcularEstadoSLA, formatearDuracion } from '../utils/sla';
 import { exportarCSV } from '../utils/exportar';
 import AvisoHistorial from '../components/AvisoHistorial';
+
+const LOTE_FILAS = 50;
 
 function SolicitudesView({ 
   historial,
@@ -43,6 +45,7 @@ function SolicitudesView({
   const [mostrarFiltros, setMostrarFiltros] = useState(false);
   const [filtrosCol, setFiltrosCol] = useState({});
   const [seleccion, setSeleccion] = useState(() => new Set());
+  const [limiteFilas, setLimiteFilas] = useState(LOTE_FILAS);
   const [masivo, setMasivo] = useState({ grupo: '', tecnico: '', estatus: '' });
   const [enviando, setEnviando] = useState(false);
 
@@ -156,6 +159,20 @@ function SolicitudesView({
   });
 
   const ticketsTablero = ticketsBase.filter(coincideBusqueda);
+
+  // Cada filtro nuevo vuelve a mostrar solo el primer lote; así la tabla no pinta cientos de filas de golpe
+  useEffect(() => { setLimiteFilas(LOTE_FILAS); }, [busqueda, grupo, filtroEstatus, subEstado, filtrosCol]);
+  const filasVisibles = ticketsFiltrados.length > limiteFilas ? ticketsFiltrados.slice(0, limiteFilas) : ticketsFiltrados;
+
+  // Folios e ids ya calificados, para no recorrer toda la lista de encuestas por cada fila
+  const encuestados = useMemo(() => {
+    const folios = new Set(), ids = new Set();
+    estadisticasEncuestas.forEach(e => {
+      if (e.folio) folios.add(String(e.folio).trim());
+      if (e.ticket_id) ids.add(Number(e.ticket_id));
+    });
+    return { folios, ids };
+  }, [estadisticasEncuestas]);
 
   const folioClave = (t) => String(t.folio);
   const alternarSeleccion = (t) => setSeleccion(prev => {
@@ -404,6 +421,7 @@ function SolicitudesView({
             <Search size={15} strokeWidth={1.75} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
                         <input 
               type="text"
+              aria-label="Buscar solicitudes"
               placeholder="Folio, equipo, campaña, usuario…"
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
@@ -564,11 +582,9 @@ function SolicitudesView({
                   </td>
                 </tr>
               ) : (
-                ticketsFiltrados.map((ticket) => {
-                  const yaEncuestado = estadisticasEncuestas.some(e => 
-                    (ticket.folio && e.folio && String(e.folio).trim() === String(ticket.folio).trim()) || 
-                    (ticket.id && e.ticket_id && Number(e.ticket_id) === Number(ticket.id))
-                  );
+                filasVisibles.map((ticket) => {
+                  const yaEncuestado = (!!ticket.folio && encuestados.folios.has(String(ticket.folio).trim())) ||
+                    (!!ticket.id && encuestados.ids.has(Number(ticket.id)));
 
                   const estatusLower = (ticket.estatus || '').toLowerCase();
                   const esActivo = estatusLower === 'abierto' || estatusLower === 'en proceso';
@@ -660,6 +676,13 @@ function SolicitudesView({
             </tbody>
           </table>
         </div>
+        {ticketsFiltrados.length > filasVisibles.length && (
+          <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-3 border-t border-slate-700 text-sm text-slate-300">
+            <span className="tabular-nums">Mostrando {filasVisibles.length} de {ticketsFiltrados.length}</span>
+            <button type="button" onClick={() => setLimiteFilas(l => l + LOTE_FILAS)} className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 hover:text-white cursor-pointer">Mostrar {Math.min(LOTE_FILAS, ticketsFiltrados.length - filasVisibles.length)} más</button>
+            <button type="button" onClick={() => setLimiteFilas(ticketsFiltrados.length)} className="px-3 py-1.5 rounded-lg text-slate-400 hover:text-white cursor-pointer">Mostrar todas</button>
+          </div>
+        )}
       </div>
     </div>
   );

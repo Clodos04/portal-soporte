@@ -78,30 +78,30 @@ function EncuestaView({ tickets, user, ticketEspecifico, onRegresar, onGuardarEn
       ) : (
         <form onSubmit={handleGuardar} className="space-y-6">
           <div className="flex flex-col md:flex-row justify-between items-center gap-4 bg-slate-900/40 p-4 rounded-lg border border-slate-700/60">
-            <label className="text-sm text-slate-200 flex-grow font-medium">
+            <label htmlFor="encuesta-pregunta-1" className="text-sm text-slate-200 flex-grow font-medium">
               1.- ¿Qué tan satisfecho están con la resolución de su requerimiento por parte de <span className="text-indigo-300 font-bold">{tecnicoNombre}</span>?
             </label>
-            <select value={p1} onChange={(e) => setP1(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
+            <select id="encuesta-pregunta-1" value={p1} onChange={(e) => setP1(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
               <option value="">Selecciona opcion</option>
               <option value="1">1 - Nada satisfecho</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5 - Muy satisfecho</option>
             </select>
           </div>
 
           <div className="flex flex-col md:flex-row justify-between items-center gap-4 bg-slate-900/40 p-4 rounded-lg border border-slate-700/60">
-            <label className="text-sm text-slate-200 flex-grow font-medium">
+            <label htmlFor="encuesta-pregunta-2" className="text-sm text-slate-200 flex-grow font-medium">
               2.- ¿Cómo califica la amabilidad de <span className="text-indigo-300 font-bold">{tecnicoNombre}</span>?
             </label>
-            <select value={p2} onChange={(e) => setP2(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
+            <select id="encuesta-pregunta-2" value={p2} onChange={(e) => setP2(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
               <option value="">Selecciona opcion</option>
               <option value="1">1 - Nada satisfecho</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5 - Muy satisfecho</option>
             </select>
           </div>
 
           <div className="flex flex-col md:flex-row justify-between items-center gap-4 bg-slate-900/40 p-4 rounded-lg border border-slate-700/60">
-            <label className="text-sm text-slate-200 flex-grow font-medium">
+            <label htmlFor="encuesta-pregunta-3" className="text-sm text-slate-200 flex-grow font-medium">
               3.- ¿Cómo califica el conocimiento de <span className="text-indigo-300 font-bold">{tecnicoNombre}</span>?
             </label>
-            <select value={p3} onChange={(e) => setP3(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
+            <select id="encuesta-pregunta-3" value={p3} onChange={(e) => setP3(e.target.value)} required className="w-full md:w-64 px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none">
               <option value="">Selecciona opcion</option>
               <option value="1">1 - Nada satisfecho</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5 - Muy satisfecho</option>
             </select>

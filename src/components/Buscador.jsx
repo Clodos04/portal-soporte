@@ -97,6 +97,7 @@ function Buscador({ abierto, onCerrar, user, tickets = [], onIrAVista, onAbrirTi
             ref={inputRef}
             value={consulta}
             onChange={(e) => setConsulta(e.target.value)}
+            aria-label="Buscar una pantalla o un ticket"
             placeholder="Busca una pantalla o un ticket (folio, asunto, equipo…)"
             className="flex-1 bg-transparent py-4 text-sm text-white placeholder-slate-500 outline-none"
           />
