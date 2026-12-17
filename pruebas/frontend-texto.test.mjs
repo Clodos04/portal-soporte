@@ -126,18 +126,14 @@ describe('sinEmojis', () => {
 
   // ERROR REAL (se ve en el chat: LiveChatView muestra los mensajes con sinEmojis): la expresión borra el emoji
   // Y el espacio que le sigue, así que si el emoji va pegado a la palabra anterior, las dos palabras se juntan.
-  test('un emoji pegado a una palabra no debe juntarla con la siguiente', {
-    todo: '"Ya quedó👍 gracias" se muestra como "Ya quedógracias"'
-  }, () => {
+  test('un emoji pegado a una palabra no debe juntarla con la siguiente', () => {
     assert.equal(sinEmojis('Ya quedó👍 gracias'), 'Ya quedó gracias');
     assert.equal(sinEmojis('Gracias😊 que tengas buen día'), 'Gracias que tengas buen día');
   });
 
   // ERROR REAL: ©, ® y ™ cuentan como "Extended_Pictographic" en Unicode, así que también se borran
   // (con el espacio siguiente) en nombres de productos que los técnicos escriben en el chat.
-  test('no debe borrar ©, ® ni ™ de nombres de productos', {
-    todo: '"Office® 365" se muestra como "Office365" y "Windows™ 11" como "Windows11"'
-  }, () => {
+  test('no debe borrar ©, ® ni ™ de nombres de productos', () => {
     assert.equal(sinEmojis('Office® 365'), 'Office® 365');
     assert.equal(sinEmojis('Windows™ 11'), 'Windows™ 11');
     assert.equal(sinEmojis('© 2026 Contactus'), '© 2026 Contactus');

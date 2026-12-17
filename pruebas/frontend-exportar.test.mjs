@@ -142,9 +142,7 @@ describe('exportarCSV: descarga', () => {
 
   // ERROR REAL (menor): la fecha del nombre sale de toISOString(), que está en hora de Greenwich (UTC). En México
   // (UTC-6) la hora del nombre va 6 h adelantada y, desde las 18:00, también el día.
-  test('la fecha del nombre del archivo debe ser la hora de México, no la de Greenwich', {
-    todo: 'exportar el 17/dic/2026 a las 19:00 (México) genera reporte_202612180100.csv'
-  }, async (t) => {
+  test('la fecha del nombre del archivo debe ser la hora de México, no la de Greenwich', async (t) => {
     const zonaOriginal = process.env.TZ;
     process.env.TZ = 'America/Mexico_City';
     t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 18, 1, 0) }); // 17/dic/2026 19:00 en México

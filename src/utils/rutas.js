@@ -27,7 +27,8 @@ const RUTA_A_VISTA = Object.fromEntries(Object.entries(VISTA_A_RUTA).map(([vista
 // Enlaces guardados del antiguo "Panel de supervisor": ahora es la pestaña Satisfacción de Reportes
 RUTA_A_VISTA['/admin/supervisor'] = 'admin-reportes';
 
-export const esVistaAdmin = (vista) => vista.startsWith('admin-') || vista === 'centinela-detalles';
+// Pantallas que solo dibuja App.jsx para soporte: un cliente que abra su enlace regresa al inicio
+export const esVistaAdmin = (vista) => vista.startsWith('admin-') || vista === 'centinela-detalles' || vista === 'actividades';
 
 /** Hash que corresponde al estado actual de la interfaz. */
 export function construirHash(vista, { folioChat, folioTicket } = {}) {

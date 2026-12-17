@@ -8,6 +8,16 @@ const escaparCelda = (valor) => {
   return /[",\n\r]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
 };
 
+// Fecha (y hora) de hoy en México para los nombres de archivo; con toISOString() salía en hora de Greenwich,
+// seis horas adelantada y, desde las 18:00, con el día siguiente.
+export const selloMexico = (conHora = false) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  return `${p.year}${p.month}${p.day}${conHora ? `${p.hour}${p.minute}` : ''}`;
+};
+
 /**
  * columnas: [{ titulo: 'Folio', valor: (fila) => fila.folio }, ...]
  */
@@ -19,7 +29,7 @@ export const exportarCSV = (filas, columnas, nombreBase = 'reporte') => {
   const blob = new Blob([contenido], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const enlace = document.createElement('a');
-  const sello = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+  const sello = selloMexico(true);
   enlace.href = url;
   enlace.download = `${nombreBase}_${sello}.csv`;
   document.body.appendChild(enlace);

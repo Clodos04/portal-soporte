@@ -1,6 +1,8 @@
 // Descarga una gráfica (SVG de Recharts) como imagen PNG, con título y fondo del tema actual.
 // Las gráficas usan variables CSS (var(--color-...)); al convertir a imagen hay que resolverlas a colores reales.
 
+import { selloMexico } from './exportar';
+
 export async function exportarGraficaComoPng(contenedor, titulo = 'grafica') {
   const svg = contenedor?.querySelector('svg.recharts-surface') || contenedor?.querySelector('svg');
   if (!svg) throw new Error('No hay una gráfica para exportar.');
@@ -46,7 +48,7 @@ export async function exportarGraficaComoPng(contenedor, titulo = 'grafica') {
   const blob = await new Promise(r => lienzo.toBlob(r, 'image/png'));
   if (!blob) throw new Error('No se pudo guardar la imagen.');
   const enlace = document.createElement('a');
-  const sello = new Date().toISOString().slice(0, 10);
+  const sello = selloMexico().replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
   enlace.href = URL.createObjectURL(blob);
   enlace.download = `${titulo.toLowerCase().replace(/[^a-z0-9áéíóúñ]+/gi, '_')}_${sello}.png`;
   document.body.appendChild(enlace);

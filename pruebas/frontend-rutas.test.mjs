@@ -184,9 +184,7 @@ describe('rutas.js y la interfaz (App.jsx, Menu.jsx, Buscador.jsx) conocen las m
   // ERROR REAL: App.jsx solo dibuja Actividades a soporte (user?.role === 'support') y el menú solo la muestra a
   // administradores, pero rutas.js no la protege: un cliente que abre #/actividades (enlace compartido o favorito)
   // queda en esa pantalla con el contenido vacío, en lugar de ir al inicio como en las pantallas de administración.
-  test('una pantalla que App.jsx solo dibuja a soporte no se abre para un cliente desde la dirección', {
-    todo: 'un cliente que abre #/actividades queda en la vista «actividades» y ve la página en blanco'
-  }, () => {
+  test('una pantalla que App.jsx solo dibuja a soporte no se abre para un cliente desde la dirección', () => {
     for (const vista of SOLO_SOPORTE_EN_APP) {
       const hash = construirHash(vista);
       assert.equal(interpretarHash(hash, CLIENTE).vista, 'inicio', `un cliente que abre ${hash} queda en «${vista}», que App.jsx no le dibuja`);
