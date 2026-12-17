@@ -64,6 +64,8 @@ const COOKIE_OPTS = {
 const ORIGENES_PERMITIDOS = (process.env.CORS_ORIGIN || '').split(',').map(s => s.trim()).filter(Boolean);
 
 const app = express();
+// Las rutas distinguen mayúsculas: sin esto, /API/usuarios llegaba al mismo handler que /api/usuarios pero saltaba las reglas de permisos
+app.set('case sensitive routing', true);
 // El portal corre detrás de Traefik (Easypanel): sin esto todos los usuarios comparten la IP del proxy
 // y los límites de intentos (login, clave de SLA) bloquearían a todos a la vez.
 app.set('trust proxy', 1);
@@ -475,10 +477,12 @@ const rutasAdminEscritura = [
   { metodo: 'DELETE', ruta: /^\/(api\/)?actividades(\/.*)?$/ }
 ];
 app.use((req, res, next) => {
-  const esApi = req.path.startsWith('/api/') || req.path.startsWith('/CTI/api/') ||
-    /^\/(tickets|usuarios|grupos|categorias|subcategorias|elementos|campanas|centinela|chat|encuestas|kpis|buzon|actividades|asistente)(\/|$)/.test(req.path);
-  if (!esApi || req.path === '/api/login' || req.path === '/login' || req.path === '/api/logout' || req.path === '/logout' || req.path === '/api/me' || req.path === '/me' || req.path === '/api/health') return next();
-  const requiereAdmin = rutasAdminEscritura.some(r => r.metodo === req.method && r.ruta.test(req.path));
+  // Se compara siempre en minúsculas (y con una sola barra), por si una ruta llegara escrita de otra forma
+  const ruta = req.path.toLowerCase().replace(/\/{2,}/g, '/');
+  const esApi = ruta.startsWith('/api/') || ruta.startsWith('/cti/api/') ||
+    /^\/(tickets|usuarios|grupos|categorias|subcategorias|elementos|campanas|centinela|chat|encuestas|kpis|buzon|actividades|asistente)(\/|$)/.test(ruta);
+  if (!esApi || ruta === '/api/login' || ruta === '/login' || ruta === '/api/logout' || ruta === '/logout' || ruta === '/api/me' || ruta === '/me' || ruta === '/api/health') return next();
+  const requiereAdmin = rutasAdminEscritura.some(r => r.metodo === req.method && r.ruta.test(ruta));
   return (requiereAdmin ? requireAdmin : requireAuth)(req, res, next);
 });
 

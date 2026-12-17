@@ -80,6 +80,22 @@ setTimeout(async () => {
     [s] = await llamar('GET', '/api/usuarios');
     ok(s === 401, 'sin sesión: usuarios 401', s);
 
+    // --- las reglas de permisos no se saltan cambiando mayúsculas/minúsculas en la ruta
+    for (const ruta of ['/API/usuarios', '/Api/tickets', '/api/USUARIOS', '/API/tickets', '/CTI/API/buzon', '/USUARIOS', '/API/actividades']) {
+      [s] = await llamar('GET', ruta);
+      ok(s === 401 || s === 404, `sin sesión: GET ${ruta} no entrega datos`, s);
+    }
+    const antes = consultas.length;
+    for (const [m, ruta, cuerpo] of [['POST', '/API/usuarios', { username: 'intruso', password: 'x', nivel: 'ADMINISTRADOR' }], ['PUT', '/API/usuarios/1', { password: 'x' }], ['DELETE', '/API/tickets/F1'], ['DELETE', '/API/usuarios/1'], ['DELETE', '/CTI/API/buzon/1']]) {
+      [s] = await llamar(m, ruta, undefined, cuerpo);
+      ok(s === 401 || s === 404, `sin sesión: ${m} ${ruta} rechazado`, s);
+    }
+    ok(!consultas.slice(antes).some(c => /^\s*(INSERT|UPDATE|DELETE)/i.test(c.q) && /usuarios|tickets|buzon/i.test(c.q)), 'sin sesión: ninguna escritura llegó a la base con rutas en mayúsculas');
+    for (const [m, ruta] of [['GET', '/API/kpis/tiempos'], ['GET', '/api/KPIS/tiempos'], ['GET', '/api/ASISTENTE/config'], ['DELETE', '/API/usuarios/1'], ['POST', '/API/categorias/sincronizar'], ['GET', '/API/actividades']]) {
+      [s] = await llamar(m, ruta, cliente, m === 'POST' ? {} : undefined);
+      ok(s === 403 || s === 404, `cliente: ${m} ${ruta} no pasa como ruta de cliente`, s);
+    }
+
     // --- chat: cada quien solo en sus folios
     [s] = await llamar('GET', '/api/chat/F1', cliente);
     ok(s === 200, 'cliente lee el chat de su folio', s);
