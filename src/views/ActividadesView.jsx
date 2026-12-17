@@ -202,7 +202,7 @@ function ActividadesView({ user, usuarios = [] }) {
                     <span className="tabular-nums">{pct}%</span>
                   </div>
                   <div className="h-1.5 rounded-full bg-slate-700 overflow-hidden" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-                    <div className={`h-full rounded-full transition-all ${pct === 100 ? 'bg-emerald-500' : 'bg-indigo-500'}`} style={{ width: `${pct}%` }} />
+                    <div className={`h-full rounded-full transition-[width,background-color] duration-300 ${pct === 100 ? 'bg-emerald-500' : 'bg-indigo-500'}`} style={{ width: `${pct}%` }} />
                   </div>
                 </div>
 
