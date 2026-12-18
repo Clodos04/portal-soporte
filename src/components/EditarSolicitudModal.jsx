@@ -3,7 +3,7 @@ import { useAvisos } from './Avisos';
 
 import EscCierra from './EscCierra';
 
-function EditarSolicitudModal({ ticket = {}, user, usuarios = [], grupos = [], usuariosPorGrupo = {}, categorias = [], onClose, onActualizar, onAbrirChat }) {
+function EditarSolicitudModal({ ticket = {}, user, grupos = [], usuariosPorGrupo = {}, categorias = [], onClose, onActualizar, onAbrirChat }) {
   const { avisar } = useAvisos();
   const esCentinela = ticket.tipo_solicitud === 'CENTINELA' || (ticket.categoria || '').toUpperCase().includes('CENTINELA') || (ticket.asunto || '').toUpperCase().includes('CENTINELA');
 
@@ -29,7 +29,6 @@ function EditarSolicitudModal({ ticket = {}, user, usuarios = [], grupos = [], u
   const [auditoria, setAuditoria] = useState([]);
   const [cargandoAuditoria, setCargandoAuditoria] = useState(false);
   const [nodosCentinela, setNodosCentinela] = useState([]);
-  const [campanasCentinela, setCampanasCentinela] = useState([]);
   const [busquedaNodo, setBusquedaNodo] = useState('');
   const [historialNodo, setHistorialNodo] = useState([]);
   const [cargandoHistorial, setCargandoHistorial] = useState(false);
@@ -90,7 +89,6 @@ function EditarSolicitudModal({ ticket = {}, user, usuarios = [], grupos = [], u
       const data = await res.json();
       if (data && data.equipos) {
         setNodosCentinela(data.equipos);
-        setCampanasCentinela(data.campanas || []);
       }
     } catch (err) {
       console.error('Error al cargar datos de Centinela:', err);

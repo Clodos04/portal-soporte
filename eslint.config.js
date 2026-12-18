@@ -14,7 +14,9 @@ export default defineConfig([
     rules: {
       ...reactHooks.configs.recommended.rules,
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
-      'no-unused-vars': ['warn', { varsIgnorePattern: '^[A-Z_]', argsIgnorePattern: '^_', caughtErrors: 'none' }],
+      // Los nombres en mayúscula son componentes usados en JSX, y esta versión de ESLint no ve ese uso
+      // (ni en variables ni en parámetros como `icono: Icono`): no se marcan como sin usar.
+      'no-unused-vars': ['warn', { varsIgnorePattern: '^[A-Z_]', argsIgnorePattern: '^[A-Z_]', caughtErrors: 'none' }],
     },
     languageOptions: {
       globals: globals.browser,
@@ -26,7 +28,8 @@ export default defineConfig([
     files: ['*.cjs', 'pruebas/**/*.cjs', 'scripts/**/*.cjs'],
     extends: [js.configs.recommended],
     languageOptions: { globals: globals.node, sourceType: 'commonjs' },
-    rules: { 'no-unused-vars': ['warn', { argsIgnorePattern: '^_', caughtErrors: 'none' }] },
+    // ignoreRestSiblings: `const { password, ...resto } = u` quita un campo a propósito (no es una variable olvidada)
+    rules: { 'no-unused-vars': ['warn', { argsIgnorePattern: '^_', caughtErrors: 'none', ignoreRestSiblings: true }] },
   },
   {
     files: ['pruebas/**/*.mjs', 'vite.config.js', 'postcss.config.js', 'tailwind.config.js', 'eslint.config.js'],

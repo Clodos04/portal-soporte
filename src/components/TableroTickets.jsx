@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { nombrePresentable } from '../utils/texto';
 import { calcularSLA, formatearDuracion } from '../utils/sla';
-import { tipoEstatus } from './EtiquetaEstatus';
+import { tipoEstatus } from '../utils/estatus';
 
 // Tablero tipo Kanban: una columna por estatus. Los técnicos arrastran una tarjeta para cambiar el estatus.
 

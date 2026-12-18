@@ -3,7 +3,7 @@ import { nombrePresentable, perteneceAGrupo } from '../utils/texto';
 import { EstadoVacio, Esqueleto } from '../components/Estados';
 import EtiquetaEstatus from '../components/EtiquetaEstatus';
 import { Plus, CheckCircle2, AlertOctagon, Clock } from 'lucide-react';
-import { calcularSLA, esTicketCerrado, META_SLA, semaforoCumplimiento, ESTILOS_SEMAFORO } from '../utils/sla';
+import { calcularSLA, META_SLA, semaforoCumplimiento, ESTILOS_SEMAFORO } from '../utils/sla';
 import useContarHasta from '../hooks/useContarHasta';
 import { ticketsPorDia, cumplimientoSlaSemanal } from '../utils/metricas';
 import AvisoHistorial from '../components/AvisoHistorial';
@@ -213,12 +213,6 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
     const cantidad = baseTicketsGrafica.filter(t => perteneceAGrupo(t, nombreGrupo)).length;
     return { nombre: nombreGrupo, tickets: cantidad };
   });
-
-  const ticketsEstandar = safeTickets.filter(t => 
-    t.tipo_solicitud !== 'CENTINELA' && 
-    !(t.categoria || '').toUpperCase().includes('CENTINELA') &&
-    !(t.grupo || '').toUpperCase().includes('CENTINELA')
-  );
 
   const tendenciaCreados = ticketsPorDia(safeTickets, 7);
   const tendenciaSla = cumplimientoSlaSemanal(safeTickets, categorias, 6);

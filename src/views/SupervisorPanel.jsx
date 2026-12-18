@@ -121,7 +121,7 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
   }, {});
 
   const nodosParaRequisicion = Object.entries(conteoCentinelasPorPeriferico)
-    .filter(([clave, count]) => count >= 5)
+    .filter(([, count]) => count >= 5)
     .map(([clave, count]) => {
       const [nodo, periferico] = clave.split('___');
       return { nodo, periferico, count };
