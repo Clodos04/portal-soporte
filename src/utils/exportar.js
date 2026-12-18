@@ -1,4 +1,11 @@
-// Exportación a CSV compatible con Excel (UTF-8 con BOM, separador coma, acentos correctos).
+// Exportación a CSV compatible con Excel (UTF-8 con BOM, separador coma, acentos correctos)
+// y a PDF con la impresión del navegador.
+
+// Fecha y hora LOCAL para el nombre del archivo: AAAAMMDDhhmm (con la hora UTC, de noche salía la fecha del día siguiente)
+export const selloArchivo = (fecha = new Date()) => {
+  const dos = (n) => String(n).padStart(2, '0');
+  return `${fecha.getFullYear()}${dos(fecha.getMonth() + 1)}${dos(fecha.getDate())}${dos(fecha.getHours())}${dos(fecha.getMinutes())}`;
+};
 
 const escaparCelda = (valor) => {
   if (valor === null || valor === undefined) return '';
@@ -29,11 +36,23 @@ export const exportarCSV = (filas, columnas, nombreBase = 'reporte') => {
   const blob = new Blob([contenido], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const enlace = document.createElement('a');
-  const sello = selloMexico(true);
   enlace.href = url;
-  enlace.download = `${nombreBase}_${sello}.csv`;
+  enlace.download = `${nombreBase}_${selloArchivo()}.csv`;
   document.body.appendChild(enlace);
   enlace.click();
   document.body.removeChild(enlace);
   URL.revokeObjectURL(url);
+};
+
+/**
+ * PDF: abre la ventana de impresión del navegador y ahí el usuario elige «Guardar como PDF».
+ * Qué sale y cómo se ve lo decide la hoja @media print de index.css (sección IMPRESIÓN Y PDF):
+ * solo el contenedor .zona-impresion de la pantalla, en papel blanco y hoja horizontal.
+ * El nombre sugerido del archivo y la fecha de generación los pone <EncabezadoImpresion>.
+ * Devuelve false si el navegador no permite imprimir (algunas vistas web incrustadas).
+ */
+export const imprimirComoPDF = () => {
+  if (typeof window === 'undefined' || typeof window.print !== 'function') return false;
+  window.print();
+  return true;
 };

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { X, FileSpreadsheet, FileText } from 'lucide-react';
 import { useAvisos } from '../components/Avisos';
-import { exportarCSV } from '../utils/exportar';
+import { exportarCSV, imprimirComoPDF } from '../utils/exportar';
 import AvisoHistorial from '../components/AvisoHistorial';
+import EncabezadoImpresion from '../components/EncabezadoImpresion';
 import SupervisorPanel from './SupervisorPanel';
 import EscCierra from '../components/EscCierra';
 import { parsearFechaLocal, calcularSLA, esTicketCerrado, META_SLA, semaforoCumplimiento, ESTILOS_SEMAFORO } from '../utils/sla';
@@ -27,6 +28,12 @@ const aFecha = (texto, fin = false) => {
   return fin ? new Date(y, m - 1, d, 23, 59, 59, 999) : new Date(y, m - 1, d);
 };
 const textoCorto = (f) => f.toLocaleDateString('es-MX', { day: '2-digit', month: 'short' }).replace('.', '');
+// Fechas completas para el PDF: "1–17 de diciembre de 2026" (el mes y el año no se repiten)
+const FECHA_LARGA = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric' });
+const rangoLargo = (d, h) => {
+  try { return FECHA_LARGA.formatRange(d, h); } catch { return `${FECHA_LARGA.format(d)} – ${FECHA_LARGA.format(h)}`; }
+};
+const NOMBRE_PERIODO = { hoy: 'Hoy', semana: 'Esta semana', mes: 'Este mes' };
 
 // Rango de fechas de cada periodo: semana = desde el lunes, mes = desde el día 1. null = sin límite.
 function rangoDelPeriodo(periodo, desdeTexto, hastaTexto, ahora = new Date()) {
@@ -88,6 +95,21 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
   const etiquetaPeriodo = !desde && !hasta ? 'Todo el historial cargado'
     : periodo === 'hoy' ? `Hoy, ${textoCorto(desde)}`
     : `${desde ? textoCorto(desde) : 'inicio'} – ${hasta ? textoCorto(hasta) : 'hoy'}`;
+
+  // Lo que el encabezado del PDF dice del reporte: periodo con fechas completas y filtros elegidos
+  const fechasPeriodo = desde && hasta ? rangoLargo(desde, hasta)
+    : desde ? `Desde el ${FECHA_LARGA.format(desde)}`
+    : hasta ? `Hasta el ${FECHA_LARGA.format(hasta)}`
+    : '';
+  const filtrosImpresion = [
+    { etiqueta: 'Periodo', valor: !fechasPeriodo ? 'Todo el historial cargado' : NOMBRE_PERIODO[periodo] ? `${NOMBRE_PERIODO[periodo]}, ${fechasPeriodo}` : fechasPeriodo },
+    { etiqueta: 'Campaña', valor: filtroCampana === 'Todas' ? 'Todas las campañas' : filtroCampana },
+    { etiqueta: 'Estatus', valor: filtroEstatus === 'Todos' ? 'Todos los estatus' : filtroEstatus }
+  ];
+  const notaImpresion = [
+    fechasPeriodo && 'Las cifras cuentan los tickets creados en el periodo.',
+    historial?.parcial && `Solo se incluyen los tickets activos y los cerrados de los últimos ${historial.dias} días (${historial.cargados} de ${historial.total}).`
+  ].filter(Boolean).join(' ');
 
   // Métricas generales
   const totalTickets = ticketsFiltrados.length;
@@ -243,28 +265,53 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
     setExportAbierto(false);
   };
 
+  // PDF de la pestaña visible: la hoja @media print de index.css deja solo .zona-impresion, en papel blanco
+  const exportarPDF = () => {
+    if (!imprimirComoPDF()) avisar('Este navegador no permite imprimir. Abre el portal en Chrome o Edge para guardar el PDF.', 'error');
+  };
+
+  const botonPDF = (
+    <button
+      type="button"
+      onClick={exportarPDF}
+      title="Abre la ventana de impresión: en «Destino» elige «Guardar como PDF»"
+      className="bg-slate-900 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-sm px-4 py-2 rounded-lg transition-colors flex items-center gap-2 cursor-pointer"
+    >
+      <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
+      Exportar PDF
+    </button>
+  );
+
   return (
-    <div className="space-y-6 animate-fade-in">
-      <AvisoHistorial historial={historial} />
-      <div className="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label="Sección de reportes">
-        {[{ clave: 'resumen', texto: 'Resumen' }, { clave: 'satisfaccion', texto: 'Satisfacción y encuestas' }].map(o => (
-          <button
-            key={o.clave}
-            onClick={() => setPestana(o.clave)}
-            aria-pressed={pestana === o.clave}
-            className={`px-4 py-2 rounded-md text-sm font-medium transition-colors cursor-pointer ${pestana === o.clave ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-100'}`}
-          >
-            {o.texto}
-          </button>
-        ))}
+    <div className="zona-impresion space-y-6 animate-fade-in">
+      {historial?.parcial && (
+        <div className="print:hidden"><AvisoHistorial historial={historial} /></div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <div className="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label="Sección de reportes">
+          {[{ clave: 'resumen', texto: 'Resumen' }, { clave: 'satisfaccion', texto: 'Satisfacción y encuestas' }].map(o => (
+            <button
+              key={o.clave}
+              onClick={() => setPestana(o.clave)}
+              aria-pressed={pestana === o.clave}
+              className={`px-4 py-2 rounded-md text-sm font-medium transition-colors cursor-pointer ${pestana === o.clave ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-100'}`}
+            >
+              {o.texto}
+            </button>
+          ))}
+        </div>
+        {/* En «Resumen» el botón está junto a «Exportar Excel» */}
+        {pestana === 'satisfaccion' && botonPDF}
       </div>
 
       {pestana === 'satisfaccion' ? (
         <SupervisorPanel user={user} embebido />
       ) : (
       <>
-      {/* ENCABEZADO Y FILTROS */}
-      <div className="bg-slate-800 border border-slate-700 p-6 rounded-xl shadow-lg flex flex-col md:flex-row justify-between items-center gap-4">
+      <EncabezadoImpresion seccion="Resumen" filtros={filtrosImpresion} nota={notaImpresion} nombreArchivo="reporte_resumen" />
+
+      {/* ENCABEZADO Y FILTROS (al imprimir los reemplaza el encabezado del PDF) */}
+      <div className="bg-slate-800 border border-slate-700 p-6 rounded-xl shadow-lg flex flex-col md:flex-row justify-between items-center gap-4 print:hidden">
         <div>
           <h2 className="text-2xl font-bold text-white flex items-center gap-2">
             Reportes y analíticas
@@ -315,13 +362,15 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
             }}
             className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-sm px-4 py-2 rounded-lg transition shadow flex items-center gap-2 cursor-pointer"
           >
+            <FileSpreadsheet size={16} strokeWidth={1.75} aria-hidden="true" />
             Exportar Excel
           </button>
+          {botonPDF}
         </div>
       </div>
 
       {/* PERIODO DEL REPORTE */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 print:hidden">
         <div className="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label="Periodo del reporte">
           {PERIODOS.map(o => (
             <button
@@ -350,7 +399,7 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
       </div>
 
       {/* TARJETAS DE MÉTRICAS PRINCIPALES */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 print:grid-cols-6 print:*:break-inside-avoid gap-4">
         <div className="bg-slate-800 border border-slate-700 p-5 rounded-xl shadow">
           <p className="text-slate-400 text-xs font-semibold">Tickets creados</p>
           <p className="text-3xl font-extrabold text-white mt-2">{totalTickets}</p>
@@ -382,8 +431,8 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
         </div>
       </div>
 
-      {/* ANALÍTICAS DETALLADAS */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {/* ANALÍTICAS DETALLADAS (al imprimir, las listas salen completas: ver index.css) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 print:grid-cols-3 print:*:break-inside-avoid gap-6">
         
         {/* Productividad por Técnico */}
         <div className="bg-slate-800 border border-slate-700 p-6 rounded-xl shadow flex flex-col justify-between">
@@ -484,18 +533,21 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
       </div>
 
       {/* SECCIÓN ADICIONAL: CONSULTA DE HISTORIAL DE NODOS (SELECT NATIVO) */}
-      <div className="bg-slate-800 border border-slate-700 p-5 sm:p-6 rounded-xl shadow-lg space-y-4">
+      <div className="bg-slate-800 border border-slate-700 p-5 sm:p-6 rounded-xl shadow-lg space-y-4 print:break-inside-avoid">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
             <h3 className="text-lg font-semibold text-white">Mapa de calor de nodos</h3>
             <p className="text-slate-400 text-sm mt-1">
-              Reportes por nodo en los últimos 90 días. Con {UMBRAL_REQUISICION} o más reportes se recomienda requisición de compra. Haz clic en un nodo para ver su expediente.
+              Reportes por nodo en los últimos 90 días. Con {UMBRAL_REQUISICION} o más reportes se recomienda requisición de compra.
+              <span className="print:hidden"> Haz clic en un nodo para ver su expediente.</span>
+              <span className="hidden print:inline"> Los nodos con borde rojo ya llegaron a ese número.</span>
             </p>
           </div>
+          {/* celda-calor + --intensidad: al imprimir, index.css aclara un poco el lavanda para que el número se lea en papel */}
           <div className="flex items-center gap-2 text-xs text-slate-400 shrink-0" aria-hidden="true">
             Menos
             {[0.15, 0.35, 0.55, 0.8, 1].map(n => (
-              <span key={n} className="w-4 h-4 rounded" style={{ backgroundColor: `rgba(94, 106, 210, ${n})` }} />
+              <span key={n} className="celda-calor w-4 h-4 rounded" style={{ '--intensidad': n, backgroundColor: `rgba(94, 106, 210, ${n})` }} />
             ))}
             Más
           </div>
@@ -504,7 +556,7 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
         {reportesPorNodo.length === 0 ? (
           <p className="text-slate-500 text-sm py-6 text-center">No hay reportes de nodos en los últimos 90 días con los filtros actuales.</p>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 print:grid-cols-8 gap-2">
             {reportesPorNodo.slice(0, 48).map(([nodo, cantidad]) => {
               const requiereCompra = cantidad >= UMBRAL_REQUISICION;
               const intensidad = 0.15 + 0.85 * (cantidad / maximoReportes);
@@ -513,8 +565,8 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
                   key={nodo}
                   onClick={() => { setNodoSeleccionadoHistorial(nodo); setBusquedaNodoTexto(''); }}
                   title={`${nodo}: ${cantidad} reporte${cantidad === 1 ? '' : 's'}${requiereCompra ? ' · requiere requisición' : ''}`}
-                  className={`rounded-lg px-2.5 py-2 text-left border transition-colors cursor-pointer ${requiereCompra ? 'border-red-400/60' : 'border-transparent hover:border-slate-500'}`}
-                  style={{ backgroundColor: `rgba(94, 106, 210, ${intensidad})` }}
+                  className={`celda-calor rounded-lg px-2.5 py-2 text-left border transition-colors cursor-pointer ${requiereCompra ? 'border-red-400/60 print:border-2 print:border-red-400' : 'border-transparent hover:border-slate-500'}`}
+                  style={{ '--intensidad': intensidad, backgroundColor: `rgba(94, 106, 210, ${intensidad})` }}
                 >
                   <span className="block font-mono text-xs text-white truncate">{nodo}</span>
                   <span className="block text-lg font-semibold text-white leading-tight">{cantidad}</span>
@@ -528,18 +580,19 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
         )}
       </div>
 
-      <div className="bg-slate-800 border border-slate-700 p-6 rounded-xl shadow-lg space-y-4">
+      {/* En el PDF solo sale si hay un nodo consultado (sin él, solo quedarían los controles) */}
+      <div className={`bg-slate-800 border border-slate-700 p-6 rounded-xl shadow-lg space-y-4 ${nodoActivo ? '' : 'print:hidden'}`}>
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
           <div>
             <h3 className="text-lg font-bold text-white flex items-center gap-2">
               Expediente e Historial de Nodos (Últimos 3 Meses)
             </h3>
-            <p className="text-slate-400 text-xs mt-0.5">
+            <p className="text-slate-400 text-xs mt-0.5 print:hidden">
               Selecciona un nodo con reportes previos o escribe cualquier nombre de nodo para consultar sus incidencias en los últimos 90 días.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 w-full md:w-auto">
+          <div className="flex items-center gap-2 w-full md:w-auto print:hidden">
             <input aria-label="Escribir el nombre de un nodo" 
               type="text"
               placeholder="Escribe nodo (ej. B-02)…"
@@ -577,7 +630,7 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
                 <p className="text-slate-400 text-sm font-medium">No hay registros previos para este nodo en los últimos 3 meses.</p>
               </div>
             ) : (
-              <div className="space-y-3 max-h-80 overflow-y-auto pr-2">
+              <div className="space-y-3 max-h-80 overflow-y-auto pr-2 print:*:break-inside-avoid">
                 {historialNodoReporte.map((t, idx) => (
                   <div key={idx} className="bg-slate-800 p-4 rounded-xl border border-slate-700 space-y-1">
                     <div className="flex justify-between text-xs font-bold text-indigo-300 font-mono">

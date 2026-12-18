@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { nombrePresentable } from '../utils/texto';
 import { X } from 'lucide-react';
 import EscCierra from '../components/EscCierra';
+import EncabezadoImpresion from '../components/EncabezadoImpresion';
 import { EsqueletoPanel } from '../components/Estados';
 import EtiquetaEstatus from '../components/EtiquetaEstatus';
 import { useAvisos } from '../components/Avisos';
@@ -171,6 +172,15 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
   const tieneEncuesta = (t) => encuestasData.historial.some(e => e.ticket_id === t.id || e.folio === t.folio);
   const filas = soloConEncuesta ? ticketsFiltrados.filter(tieneEncuesta) : ticketsFiltrados;
 
+  // Filtros elegidos, para el encabezado del PDF (pestaña de Reportes)
+  const tecnicoElegido = tecnicos.find(u => u.username === filtroTecnico);
+  const filtrosImpresion = [
+    { etiqueta: 'Campaña', valor: filtroCampana === 'TODAS' ? 'Todas las campañas' : filtroCampana },
+    { etiqueta: 'Técnico', valor: filtroTecnico === 'TODOS' ? 'Todos los técnicos' : (nombrePresentable(`${tecnicoElegido?.nombre || ''} ${tecnicoElegido?.paterno || ''}`) || filtroTecnico) },
+    { etiqueta: 'Búsqueda', valor: busquedaFolio.trim() && `«${busquedaFolio.trim()}»` },
+    { etiqueta: 'Tickets', valor: soloConEncuesta ? 'Solo con encuesta respondida' : 'Con y sin encuesta' }
+  ];
+
   if (loading) {
     return (
       <div className="max-w-7xl mx-auto"><EsqueletoPanel /></div>
@@ -178,7 +188,10 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
   }
 
   return (
-    <div className="animate-fade-in max-w-7xl mx-auto space-y-6 text-slate-200 pb-12">
+    <div className="animate-fade-in max-w-7xl mx-auto space-y-6 text-slate-200 pb-12 print:pb-0">
+      {embebido && (
+        <EncabezadoImpresion seccion="Satisfacción y encuestas" filtros={filtrosImpresion} nombreArchivo="reporte_satisfaccion" />
+      )}
       {!embebido && (
       <>
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-xl">
@@ -256,7 +269,7 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
       </>
       )}
 
-      <div className="bg-slate-800 p-5 rounded-xl border border-slate-700 grid grid-cols-1 md:grid-cols-3 gap-4 shadow-lg">
+      <div className="bg-slate-800 p-5 rounded-xl border border-slate-700 grid grid-cols-1 md:grid-cols-3 gap-4 shadow-lg print:hidden">
         <div>
           <label htmlFor="supervisorpanel-campo-1" className="block text-xs font-medium text-slate-300 mb-1">Filtrar por Campaña:</label>
           <select id="supervisorpanel-campo-1" 
@@ -297,7 +310,7 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
         </div>
       </div>
 
-      <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${embebido ? '[&>*:nth-child(1)]:hidden [&>*:nth-child(3)]:hidden' : 'lg:grid-cols-4'}`}>
+      <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 print:*:break-inside-avoid ${embebido ? '[&>*:nth-child(1)]:hidden [&>*:nth-child(3)]:hidden' : 'lg:grid-cols-4'}`}>
         <div className="bg-slate-800 border border-slate-700 rounded-xl p-5 shadow-lg flex flex-col justify-between">
           <span className="text-xs font-medium text-slate-400">Total Tickets Filtrados</span>
           <div className="flex items-baseline justify-between mt-3">
@@ -341,7 +354,7 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
             Auditoría de Tickets y Resultados de Encuestas
           </h2>
           <div className="flex items-center gap-4">
-            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer print:hidden">
               <input type="checkbox" checked={soloConEncuesta} onChange={(e) => setSoloConEncuesta(e.target.checked)} className="accent-indigo-500" />
               Solo con encuesta respondida
             </label>
@@ -359,7 +372,7 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
                 <th className="px-4 py-3">Técnico</th>
                 <th className="px-4 py-3">Estatus</th>
                 <th className="px-4 py-3 text-center">Calificación CSAT</th>
-                <th className="px-4 py-3 text-center">Encuesta</th>
+                <th className="px-4 py-3 text-center print:hidden">Encuesta</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-700">
@@ -394,7 +407,7 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
                           <span className="text-slate-500 text-xs italic">Pendiente / Sin responder</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-center">
+                      <td className="px-4 py-3 text-center print:hidden">
                         {encuestaAsociada ? (
                           <button
                             onClick={() => abrirEncuesta(encuestaAsociada, t)}
@@ -416,7 +429,7 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
       </div>
 
       {encuestaModal && (
-        <div className="fixed inset-0 bg-slate-950/80 flex justify-center items-center z-50 p-4">
+        <div className="fixed inset-0 bg-slate-950/80 flex justify-center items-center z-50 p-4 print:hidden">
           <div role="dialog" aria-modal="true" aria-labelledby="titulo-encuesta" className="bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto text-slate-200 p-6 space-y-4 animate-fade-in">
             <EscCierra onCerrar={() => setEncuestaModal(null)} />
             <div className="flex justify-between items-center border-b border-slate-700 pb-3">
