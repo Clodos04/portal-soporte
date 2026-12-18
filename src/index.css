@@ -276,3 +276,142 @@ img { outline: 1px solid rgba(255, 255, 255, 0.1); outline-offset: -1px; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.4s; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
 /* Mientras dura el fundido, los elementos no animan por su cuenta (evita capturar colores a medias) */
 .cambiando-tema *, .cambiando-tema *::before, .cambiando-tema *::after { transition: none !important; }
+
+/* =========================================================
+   IMPRESIÓN Y PDF (Reportes)
+   Una pantalla con un contenedor .zona-impresion (hoy, Reportes)
+   se imprime sola: sin menú, encabezado, alertas ni ventanas, en
+   papel blanco aunque el portal esté en modo oscuro y en hoja
+   horizontal. Así funciona «Exportar PDF» (y Ctrl+P en esa
+   pantalla): en la ventana de impresión se elige «Guardar como PDF».
+   Las demás pantallas se imprimen como antes. El encabezado del PDF
+   lo pone <EncabezadoImpresion>; lo que no debe salir lleva
+   print:hidden y las tarjetas print:break-inside-avoid.
+   ========================================================= */
+@page reporte {
+  size: landscape;
+  margin: 12mm 10mm;
+}
+
+@media print {
+  html:has(.zona-impresion),
+  html:has(.zona-impresion) body {
+    background: #ffffff !important;
+    color-scheme: light;
+  }
+  /* Letra y espacios al 87.5 % (todo en Tailwind se mide en rem): las cifras y las tarjetas
+     caben en la primera hoja y en papel se sigue leyendo bien */
+  html:has(.zona-impresion) { font-size: 14px; }
+
+  /* Fuera de la zona no sale nada: menú, encabezado, alertas, avisos y ventanas abiertas */
+  body:has(.zona-impresion) *:not(.zona-impresion):not(.zona-impresion *):not(:has(.zona-impresion)) {
+    display: none !important;
+  }
+
+  /* Los contenedores de la zona pierden el diseño de pantalla: sin alturas mínimas (min-h-screen)
+     ni rellenos que dejen una hoja en blanco al final */
+  body:has(.zona-impresion) :has(.zona-impresion) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  /* Paleta para papel: superficies blancas, bordes grises suaves y textos oscuros (≥ 4.5:1 sobre blanco).
+     Los tonos 500 y 600 de las barras se conservan. */
+  .zona-impresion {
+    page: reporte;
+    --color-slate-950: #ffffff;
+    --color-slate-900: #f3f4f6;
+    --color-slate-800: #ffffff;
+    --color-slate-700: #d5d9e0;
+    --color-slate-600: #b4bac4;
+    --color-slate-500: #5b6472;
+    --color-slate-400: #4b5563;
+    --color-slate-300: #374151;
+    --color-slate-200: #1f2937;
+    --color-slate-100: #111827;
+    --color-slate-50: #0f172a;
+
+    --color-indigo-200: #373f85;
+    --color-indigo-300: #4c56b0;
+    --color-indigo-400: #4c56b0;
+    --color-purple-200: #373f85;
+    --color-purple-300: #4c56b0;
+    --color-purple-400: #4c56b0;
+    --color-blue-300: #4c56b0;
+    --color-blue-400: #4c56b0;
+
+    --color-emerald-300: #047857;
+    --color-emerald-400: #047857;
+    --color-green-300: #15803d;
+    --color-green-400: #15803d;
+    --color-amber-300: #b45309;
+    --color-amber-400: #b45309;
+    --color-yellow-400: #a16207;
+    --color-red-200: #991b1b;
+    --color-red-300: #b91c1c;
+    --color-red-400: #b91c1c;
+
+    color-scheme: light;
+    color: var(--color-slate-200);
+    background: #ffffff;
+    /* Sin esto el navegador quita los fondos al imprimir: barras, celdas del mapa de calor y etiquetas */
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Estado final: nada a medio animar (entrada de la pantalla, barras que crecen) ni sombras de pantalla */
+  .zona-impresion,
+  .zona-impresion *,
+  .zona-impresion *::before,
+  .zona-impresion *::after {
+    animation: none !important;
+    transition: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  /* Títulos y cifras en blanco pasan a casi negro (como en modo claro) */
+  .zona-impresion .text-white { color: var(--color-slate-50) !important; }
+
+  /* Mapa de calor: el lavanda llega al 85 % para que el número oscuro se lea en todas las celdas (≥ 4.5:1) */
+  .zona-impresion .celda-calor {
+    background-color: rgb(94 106 210 / calc(var(--intensidad, 1) * 0.85)) !important;
+  }
+
+  /* Listas y tablas completas: nada se queda tras una barra de desplazamiento ni cortado con «…» */
+  .zona-impresion :is(.overflow-auto, .overflow-y-auto, .overflow-x-auto) { overflow: visible !important; }
+  .zona-impresion [class*="max-h-"] { max-height: none !important; }
+  .zona-impresion .truncate {
+    overflow: visible;
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+
+  /* Ventanas y tooltips que se hayan quedado abiertos dentro de la zona */
+  .zona-impresion :is(.fixed, [role="dialog"], [role="alertdialog"], .recharts-tooltip-wrapper) { display: none !important; }
+
+  /* Saltos de página: filas y gráficas completas, títulos pegados a lo que sigue
+     y el encabezado de las tablas repetido en cada hoja. Una tarjeta larga que sigue
+     en la hoja siguiente (tabla, expediente) cierra su borde en cada hoja. */
+  .zona-impresion :is(.rounded-lg, .rounded-xl, .rounded-2xl) {
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+  .zona-impresion :is(tr, li, svg, .recharts-wrapper) { break-inside: avoid; }
+  .zona-impresion :is(h1, h2, h3, h4) { break-after: avoid; }
+  .zona-impresion thead { display: table-header-group; }
+}

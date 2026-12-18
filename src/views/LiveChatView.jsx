@@ -5,6 +5,37 @@ import AdjuntosTicket from '../components/AdjuntosTicket';
 import { sinEmojis, nombrePresentable, nombreSiEstaEnMayusculas } from '../utils/texto';
 import { reportesPreviosDelEquipo, esEquipoReincidente, DIAS_REINCIDENCIA } from '../utils/reincidencia';
 
+// Funciones sin estado: fuera del componente no se recrean en cada render, así el efecto que sincroniza el chat
+// no las necesita como dependencia (como dependencia, el efecto se repetiría en cada render).
+const extraerTextoYOpciones = (textoCrudo = '') => {
+  let texto = String(textoCrudo);
+  // Imagen de apoyo del consejo (solo rutas del propio portal)
+  let imagen = null;
+  const coincideImagen = texto.match(/\[\[IMAGEN:(\/api\/asistente\/consejos\/\d+\/imagen)\]\]/);
+  if (coincideImagen) {
+    imagen = coincideImagen[1];
+    texto = texto.replace(coincideImagen[0], '');
+  }
+  const regex = /\[\[OPCIONES:(.*?)\]\]/s;
+  const match = texto.match(regex);
+  if (!match) {
+    return { textoLimpio: imagen ? texto.trim() : texto, opciones: [], imagen };
+  }
+  const textoLimpio = texto.replace(regex, '').trim();
+  const opciones = match[1].split('|').map(op => op.trim()).filter(Boolean);
+  return { textoLimpio, opciones, imagen };
+};
+
+const reproducirAlertaChat = (remitente, textoMensaje) => {
+  const { textoLimpio } = extraerTextoYOpciones(textoMensaje);
+  const audio = new Audio('/Sonidos/minecraft_exp.mp3');
+  audio.play().catch(err => console.log("Audio bloqueado por el navegador:", err));
+
+  if ("Notification" in window && Notification.permission === "granted") {
+    new Notification(`Nuevo mensaje de ${remitente}`, { body: sinEmojis(textoLimpio), icon: "/favicon.svg" });
+  }
+};
+
 function LiveChatView({ folio, user, onFinalizarChat, onAbrirModalEdicion, ticket, onTomarTicket, senalActualizacion = 0, tickets = [] }) {
   const [mensajes, setMensajes] = useState([]);
   const [nuevoMensaje, setNuevoMensaje] = useState('');
@@ -14,35 +45,6 @@ function LiveChatView({ folio, user, onFinalizarChat, onAbrirModalEdicion, ticke
   
   const cantidadMensajesPrevios = useRef(0);
   const chatEndRef = useRef(null);
-
-  const extraerTextoYOpciones = (textoCrudo = '') => {
-    let texto = String(textoCrudo);
-    // Imagen de apoyo del consejo (solo rutas del propio portal)
-    let imagen = null;
-    const coincideImagen = texto.match(/\[\[IMAGEN:(\/api\/asistente\/consejos\/\d+\/imagen)\]\]/);
-    if (coincideImagen) {
-      imagen = coincideImagen[1];
-      texto = texto.replace(coincideImagen[0], '');
-    }
-    const regex = /\[\[OPCIONES:(.*?)\]\]/s;
-    const match = texto.match(regex);
-    if (!match) {
-      return { textoLimpio: imagen ? texto.trim() : texto, opciones: [], imagen };
-    }
-    const textoLimpio = texto.replace(regex, '').trim();
-    const opciones = match[1].split('|').map(op => op.trim()).filter(Boolean);
-    return { textoLimpio, opciones, imagen };
-  };
-
-  const reproducirAlertaChat = (remitente, textoMensaje) => {
-    const { textoLimpio } = extraerTextoYOpciones(textoMensaje);
-    const audio = new Audio('/Sonidos/minecraft_exp.mp3');
-    audio.play().catch(err => console.log("Audio bloqueado por el navegador:", err));
-
-    if ("Notification" in window && Notification.permission === "granted") {
-      new Notification(`Nuevo mensaje de ${remitente}`, { body: sinEmojis(textoLimpio), icon: "/favicon.svg" });
-    }
-  };
 
   useEffect(() => {
     if (!folio) return;

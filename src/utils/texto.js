@@ -16,7 +16,14 @@ export const nombrePresentable = (nombre = '') => {
 // Conserva los saltos de línea y colapsa los espacios que dejan los emojis.
 export const sinEmojis = (texto = '') =>
   String(texto ?? '')
-    .replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}️‍]+[ \t]?/gu, '')
+    // Un emoji (con su espacio siguiente) se quita; si estaba pegado a una palabra y le sigue otra, queda un espacio.
+    // ©, ® y ™ no son emojis: forman parte de nombres de productos y se conservan.
+    // eslint-disable-next-line no-misleading-character-class -- quita emojis y sus selectores de variación a propósito
+    .replace(/(?:(?![\u00A9\u00AE\u2122])[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\uFE0F\u200D])+[ \t]?/gu, (m, pos, todo) => {
+      const antes = todo[pos - 1];
+      const despues = todo[pos + m.length];
+      return antes && !/\s/.test(antes) && despues && /[\p{L}\p{N}]/u.test(despues) ? ' ' : '';
+    })
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
 

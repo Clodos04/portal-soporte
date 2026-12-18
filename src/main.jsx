@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/inter'
 import './index.css'
 import App from './App.jsx'
-import { AvisosProvider } from './components/Avisos.jsx'
+import { AvisosProvider } from './components/AvisosProvider.jsx'
 
 // Si el servidor responde 401 (sesión expirada) fuera del login, se recarga para mostrar la pantalla de acceso
 const fetchOriginal = window.fetch.bind(window);

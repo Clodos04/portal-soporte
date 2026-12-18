@@ -3,30 +3,49 @@
 const Module = require('module');
 const path = require('path');
 const os = require('os');
+const fs = require('fs');
 const raiz = path.join(__dirname, '..');
 const jwt = require(path.join(raiz, 'node_modules', 'jsonwebtoken'));
+const { io: conectarSocket } = require(path.join(raiz, 'node_modules', 'socket.io-client'));
 
 const PUERTO = 5397;
 const SECRETO = 'secreto-de-prueba';
 const consultas = [];
 
+// Dueño (creador) de cada folio simulado. F4 tiene el nombre con otras mayúsculas y espacios.
+const CREADORES = { F1: 'CLIENTE PRUEBA', F2: 'OTRA PERSONA', F3: 'CLIENTE PRUEBA', F4: '  Otra Persona ' };
+// Estado de los usuarios en la base simulada (las pruebas de avisos en vivo cambian al usuario 6)
+const usuariosBd = [
+  { id: 1, estatus: 'ACTIVO', nivel: 'ADMINISTRADOR' }, { id: 2, estatus: 'ACTIVO', nivel: 'CLIENTE' },
+  { id: 3, estatus: 'INACTIVO', nivel: 'CLIENTE' }, { id: 4, estatus: 'ACTIVO', nivel: 'CLIENTE' },
+  { id: 5, estatus: 'ACTIVO', nivel: 'CLIENTE' }, { id: 6, estatus: 'ACTIVO', nivel: 'ADMINISTRADOR' }
+];
+let foliosDelDia = 0; // cada ticket nuevo recibe un folio distinto
+
 const responder = (q, params) => {
   if (/^\s*(INSERT|UPDATE|DELETE|CREATE|ALTER)/i.test(q)) return { insertId: 7, affectedRows: 1 };
   if (/SHOW COLUMNS FROM/.test(q)) return ['id', 'folio', 'creador', 'estatus', 'tipo_solicitud'].map(Field => ({ Field }));
   if (/SELECT creador FROM tickets WHERE folio/.test(q)) {
-    const f = String(params[0]);
-    return f === 'F1' ? [{ creador: 'CLIENTE PRUEBA' }] : f === 'F2' ? [{ creador: 'OTRA PERSONA' }] : [];
+    const c = CREADORES[String(params[0])];
+    return c ? [{ creador: c }] : [];
   }
-  if (/SELECT \* FROM tickets WHERE folio/.test(q)) return [];
+  if (/SELECT \* FROM tickets WHERE folio/.test(q)) return String(params[0]) === 'F3' ? [{ id: 3, folio: 'F3', creador: CREADORES.F3, estatus: 'Abierto', tecnico: 'Sin Asignar' }] : [];
+  if (/SELECT folio(, creador)? FROM tickets WHERE folio/.test(q)) {
+    const c = CREADORES[String(params[0])];
+    return c ? [{ folio: String(params[0]), creador: c }] : [];
+  }
+  if (/SELECT folio FROM tickets WHERE DATE\(fecha\)/.test(q)) return Array.from({ length: foliosDelDia++ }, (_, i) => ({ folio: `X${i}` }));
+  if (/SELECT COUNT\(\*\) AS totalSistema/.test(q)) return [{ totalSistema: 2 }];
+  if (/GROUP_CONCAT\(folio/.test(q)) return [{ campana: 'CAMPAÑA PRUEBA', categoria: 'RED', total: 3, folios: 'F1,F2,F9', primero: null }];
+  if (/SELECT COUNT\(\*\) AS total FROM ticket_adjuntos/.test(q)) return [{ total: 0 }];
   if (/FROM ticket_adjuntos WHERE id/.test(q)) return [{ id: 9, folio: 'F2', nombre_archivo: 'x.pdf', nombre_original: 'x.pdf', tipo: 'application/pdf' }];
   if (/FROM usuarios WHERE username/.test(q)) return [];
-  if (/SELECT id, estatus, nivel FROM usuarios/.test(q)) return [
-    { id: 1, estatus: 'ACTIVO', nivel: 'ADMINISTRADOR' }, { id: 2, estatus: 'ACTIVO', nivel: 'CLIENTE' },
-    { id: 3, estatus: 'INACTIVO', nivel: 'CLIENTE' }, { id: 4, estatus: 'ACTIVO', nivel: 'CLIENTE' }
-  ];
+  if (/SELECT id, estatus, nivel FROM usuarios/.test(q)) return usuariosBd.map(u => ({ ...u }));
   if (/SELECT \* FROM usuarios$/.test(q)) return [
     { id: 1, username: 'a', password: '$2b$10$xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', nombre: 'ADMIN', paterno: 'PRUEBA', nivel: 'ADMINISTRADOR', estatus: 'ACTIVO', campana: 'X', gruposAsignados: '["SOPORTE"]' }
   ];
+  // El comentario del buzón lo escribió OTRA PERSONA; su usuario quedó guardado con otras mayúsculas
+  if (/SELECT username, tipo FROM buzon_sugerencias WHERE id/.test(q)) return [{ username: 'Otra.Persona', tipo: 'SUGERENCIA' }];
   if (/FROM buzon_sugerencias/.test(q) && /^\s*SELECT/i.test(q)) return [];
   if (/^\s*(SELECT|SHOW)/i.test(q)) return [];
   return [];
@@ -59,6 +78,8 @@ require(path.join(raiz, 'server.cjs'));
 const cookie = (datos) => 'cti_sesion=' + jwt.sign(datos, SECRETO);
 const admin = cookie({ id: 1, username: 'a', nivel: 'ADMINISTRADOR', nombre: 'ADMIN PRUEBA' });
 const cliente = cookie({ id: 2, username: 'c', nivel: 'CLIENTE', nombre: 'CLIENTE PRUEBA' });
+const otraPersona = cookie({ id: 5, username: 'otra.persona', nivel: 'CLIENTE', nombre: 'OTRA PERSONA' });
+const tecnicoSaliente = cookie({ id: 6, username: 'tecnico.saliente', nivel: 'ADMINISTRADOR', nombre: 'TECNICO SALIENTE' });
 const llamar = async (metodo, ruta, ck, body, extra = {}) => {
   const res = await fetch(`http://127.0.0.1:${PUERTO}${ruta}`, {
     method: metodo, headers: { 'Content-Type': 'application/json', ...(ck ? { Cookie: ck } : {}), ...extra },
@@ -70,6 +91,25 @@ const llamar = async (metodo, ruta, ck, body, extra = {}) => {
 let fallas = 0;
 const ok = (c, n, e = '') => { if (!c) fallas++; log(c ? 'OK ' : 'FALLA', n, e); };
 const ultimoInsertChat = () => consultas.filter(c => /INSERT INTO mensajes_chat/.test(c.q)).pop();
+const esperar = (ms) => new Promise(r => setTimeout(r, ms));
+
+// Socket.io: abre una conexión con la cookie indicada y anota todo lo que le llega
+// (`recibidos` se vacía en cada paso; `historial` guarda todo para la revisión final)
+const abrirSocket = (ck, opciones = {}) => new Promise((resolve, reject) => {
+  const s = conectarSocket(`http://127.0.0.1:${PUERTO}`, { transports: ['websocket'], forceNew: true, reconnection: false, extraHeaders: ck ? { Cookie: ck } : {}, ...opciones });
+  s.recibidos = [];
+  s.historial = [];
+  s.onAny((ev, d) => { s.recibidos.push({ ev, d }); s.historial.push({ ev, d }); });
+  s.once('connect', () => resolve(s));
+  s.once('connect_error', (e) => { s.close(); reject(e); });
+});
+const veces = (s, ev, folio) => s.recibidos.filter(r => r.ev === ev && (folio === undefined || (r.d && r.d.folio === folio))).length;
+// Espera a que lleguen los avisos esperados y deja un margen para cualquiera que no debería llegar
+const esperarAvisos = async (listo) => {
+  const limite = Date.now() + 2000;
+  while (!listo() && Date.now() < limite) await esperar(20);
+  await esperar(150);
+};
 
 setTimeout(async () => {
   try {
@@ -168,10 +208,162 @@ setTimeout(async () => {
     [s] = await llamar('GET', '/api/chat/F1', cookie({ id: 99, username: 'z', nivel: 'CLIENTE', nombre: 'CLIENTE PRUEBA', iat: Math.floor(Date.now() / 1000) - 3600 }));
     ok(s === 401, 'usuario eliminado pierde el acceso', s);
 
+    // --- avisos en vivo (Socket.io): cada quien recibe solo lo suyo; soporte recibe todo
+    const sinSesionRechazado = await abrirSocket(null).then(x => { x.close(); return false; }, () => true);
+    ok(sinSesionRechazado, 'socket: sin sesión no se conecta');
+    const sAdmin = await abrirSocket(admin);
+    const sCliente = await abrirSocket(cliente, { reconnection: true, reconnectionDelay: 50, reconnectionDelayMax: 100 });
+    const sOtra = await abrirSocket(otraPersona);
+    const conectados = [sAdmin, sCliente, sOtra];
+    const limpiar = () => conectados.forEach(x => { x.recibidos = []; });
+    const detalle = () => JSON.stringify({ cliente: sCliente.recibidos, otra: sOtra.recibidos });
+
+    limpiar();
+    await llamar('POST', '/api/chat', admin, { folio: 'F2', texto: 'respuesta para otra persona' });
+    await esperarAvisos(() => veces(sAdmin, 'nuevoMensajeChat', 'F2') && veces(sOtra, 'nuevoMensajeChat', 'F2'));
+    ok(veces(sOtra, 'nuevoMensajeChat', 'F2') === 1 && veces(sAdmin, 'nuevoMensajeChat', 'F2') === 1, 'socket: el chat de un folio llega a su dueño y a soporte', detalle());
+    ok(sCliente.recibidos.length === 0, 'socket: un cliente NO recibe el chat de un folio ajeno', detalle());
+
+    limpiar();
+    await llamar('POST', '/api/chat', cliente, { folio: 'F1', texto: 'sigue fallando' });
+    await esperarAvisos(() => veces(sCliente, 'nuevoMensajeChat', 'F1') && veces(sAdmin, 'nuevoMensajeChat', 'F1'));
+    ok(veces(sCliente, 'nuevoMensajeChat', 'F1') === 1 && veces(sAdmin, 'nuevoMensajeChat', 'F1') === 1 && sOtra.recibidos.length === 0, 'socket: el cliente SÍ recibe el chat de su folio (y otro cliente no)', detalle());
+
+    limpiar();
+    [s] = await llamar('POST', '/api/chat', cliente, { folio: 'F3', texto: 'ya revisé el cable' });
+    await esperarAvisos(() => veces(sCliente, 'ticketActualizado', 'F3') && veces(sAdmin, 'ticketActualizado', 'F3'));
+    ok(s === 200 && veces(sCliente, 'nuevoMensajeChat', 'F3') === 2 && veces(sCliente, 'ticketActualizado', 'F3') === 1 && sOtra.recibidos.length === 0, 'socket: la respuesta automática del chat avisa al dueño y a soporte, no a otros', detalle());
+
+    limpiar();
+    await llamar('POST', '/api/chat', admin, { folio: 'F4', texto: 'hola' });
+    await esperarAvisos(() => veces(sOtra, 'nuevoMensajeChat', 'F4'));
+    [s] = await llamar('GET', '/api/chat/F4', otraPersona);
+    ok(veces(sOtra, 'nuevoMensajeChat', 'F4') === 1 && s === 200 && sCliente.recibidos.length === 0, 'socket: el dueño se reconoce sin importar mayúsculas ni espacios, igual que al abrir el folio', detalle());
+
+    limpiar();
+    [s, j] = await llamar('POST', '/api/tickets', cliente, { creador: 'OTRA PERSONA', asunto: 'No abre el correo', categoria: 'SOFTWARE', subcategoria: 'Correo', campana: 'X' });
+    const folioCliente = j && j.folio;
+    await esperarAvisos(() => veces(sCliente, 'ticketActualizado', folioCliente) && veces(sAdmin, 'ticketActualizado', folioCliente));
+    ok(s === 200 && veces(sCliente, 'ticketActualizado', folioCliente) === 1 && veces(sAdmin, 'ticketActualizado', folioCliente) === 1 && sOtra.recibidos.length === 0, 'socket: el ticket nuevo de un cliente le avisa a él y a soporte, aunque mande otro creador', detalle());
+
+    limpiar();
+    [s, j] = await llamar('POST', '/api/tickets', cliente, { tipo_solicitud: 'CENTINELA', equipo: 'PC-01', subcategoria: 'Mouse', asunto: 'Reemplazo de mouse' });
+    const folioCentinela = j && j.folio;
+    await esperarAvisos(() => veces(sCliente, 'ticketActualizado', folioCentinela) && veces(sAdmin, 'ticketActualizado', folioCentinela));
+    ok(s === 200 && veces(sCliente, 'ticketActualizado', folioCentinela) === 1 && veces(sAdmin, 'ticketActualizado', folioCentinela) === 1 && sOtra.recibidos.length === 0, 'socket: un reporte Centinela avisa a quien lo creó y a soporte', detalle());
+
+    limpiar();
+    [s, j] = await llamar('POST', '/api/tickets', admin, { creador: 'ADMIN PRUEBA', asunto: 'Sin red', categoria: 'RED', subcategoria: 'Internet', campana: 'CAMPAÑA PRUEBA' });
+    const folioAdmin = j && j.folio;
+    await esperarAvisos(() => veces(sAdmin, 'ticketActualizado', folioAdmin) && veces(sAdmin, 'incidenteMasivo'));
+    ok(s === 200 && veces(sAdmin, 'ticketActualizado', folioAdmin) === 1, 'socket: un administrador dueño de su propio ticket recibe el aviso una sola vez', JSON.stringify(sAdmin.recibidos));
+    ok(veces(sAdmin, 'incidenteMasivo') === 1 && sCliente.recibidos.length === 0 && sOtra.recibidos.length === 0, 'socket: el incidente masivo (folios de varias personas) solo llega a soporte', detalle());
+
+    limpiar();
+    [s] = await llamar('PUT', '/api/tickets/F3', admin, { creador: 'OTRA PERSONA' });
+    await esperarAvisos(() => veces(sCliente, 'ticketActualizado', 'F3') && veces(sOtra, 'ticketActualizado', 'F3'));
+    ok(s === 200 && veces(sCliente, 'ticketActualizado', 'F3') === 1 && veces(sOtra, 'ticketActualizado', 'F3') === 1 && veces(sAdmin, 'ticketActualizado', 'F3') === 1, 'socket: si soporte cambia el creador, se avisa a quien lo tenía, a quien lo recibe y a soporte (una vez)', detalle());
+
+    limpiar();
+    [s] = await llamar('POST', '/api/tickets/masivo', admin, { folios: ['F3'], estatus: 'En Proceso' });
+    await esperarAvisos(() => veces(sCliente, 'ticketActualizado', 'F3') && veces(sAdmin, 'ticketActualizado', 'F3'));
+    ok(s === 200 && veces(sCliente, 'ticketActualizado', 'F3') === 1 && veces(sAdmin, 'ticketActualizado', 'F3') === 1 && sOtra.recibidos.length === 0, 'socket: la edición masiva avisa a cada dueño y a soporte', detalle());
+
+    limpiar();
+    [s, j] = await llamar('POST', '/api/tickets/F3/copiar', admin, { copias: 1 });
+    const folioCopia = j && j.folios && j.folios[0];
+    await esperarAvisos(() => veces(sCliente, 'ticketActualizado', folioCopia) && veces(sAdmin, 'ticketActualizado', folioCopia));
+    ok(s === 200 && veces(sCliente, 'ticketActualizado', folioCopia) === 1 && veces(sAdmin, 'ticketActualizado', folioCopia) === 1 && sOtra.recibidos.length === 0, 'socket: la copia de un ticket avisa a su dueño y a soporte', detalle());
+
+    limpiar();
+    consultas.length = 0;
+    const subida = await fetch(`http://127.0.0.1:${PUERTO}/api/tickets/F1/adjuntos`, { method: 'POST', headers: { Cookie: cliente, 'Content-Type': 'application/octet-stream', 'X-Nombre-Archivo': 'prueba.txt' }, body: Buffer.from('hola') });
+    await esperarAvisos(() => veces(sCliente, 'ticketActualizado', 'F1') && veces(sAdmin, 'ticketActualizado', 'F1'));
+    ok(subida.status === 200 && veces(sCliente, 'ticketActualizado', 'F1') === 1 && veces(sAdmin, 'ticketActualizado', 'F1') === 1 && sOtra.recibidos.length === 0, 'socket: un adjunto nuevo avisa al dueño y a soporte', detalle());
+    const adjuntoSubido = consultas.find(c => /INSERT INTO ticket_adjuntos/.test(c.q));
+    if (adjuntoSubido) fs.rmSync(path.join(process.env.UPLOADS_DIR, adjuntoSubido.params[2]), { force: true });
+
+    limpiar();
+    [s] = await llamar('DELETE', '/api/adjuntos/9', admin);
+    await esperarAvisos(() => veces(sOtra, 'ticketActualizado', 'F2') && veces(sAdmin, 'ticketActualizado', 'F2'));
+    ok(s === 200 && veces(sOtra, 'ticketActualizado', 'F2') === 1 && veces(sAdmin, 'ticketActualizado', 'F2') === 1 && sCliente.recibidos.length === 0, 'socket: borrar un adjunto avisa al dueño del folio y a soporte, no a otros', detalle());
+
+    limpiar();
+    [s] = await llamar('DELETE', '/api/tickets/F3', admin);
+    await esperarAvisos(() => veces(sCliente, 'ticketActualizado', 'F3') && veces(sAdmin, 'ticketActualizado', 'F3'));
+    ok(s === 200 && veces(sCliente, 'ticketActualizado', 'F3') === 1 && veces(sAdmin, 'ticketActualizado', 'F3') === 1 && sOtra.recibidos.length === 0, 'socket: eliminar un ticket avisa a quien lo creó y a soporte', detalle());
+
+    limpiar();
+    await llamar('POST', '/api/buzon', cliente, { mensaje: 'sugerencia', tipo: 'SUGERENCIA' });
+    await esperarAvisos(() => veces(sAdmin, 'nuevoFeedbackBuzon') && veces(sCliente, 'nuevoFeedbackBuzon'));
+    ok(veces(sAdmin, 'nuevoFeedbackBuzon') === 1 && veces(sCliente, 'nuevoFeedbackBuzon') === 1 && sOtra.recibidos.length === 0, 'socket: un comentario nuevo del buzón llega a soporte y a su autor, no a otros', detalle());
+
+    limpiar();
+    await llamar('PUT', '/api/buzon/1', admin, { estatus: 'REVISADO', respuesta_admin: 'gracias' });
+    await esperarAvisos(() => veces(sOtra, 'buzonRespondido') && veces(sAdmin, 'buzonRespondido'));
+    ok(veces(sOtra, 'buzonRespondido') === 1 && veces(sOtra, 'actualizacionBuzon') === 1 && veces(sAdmin, 'buzonRespondido') === 1, 'socket: la respuesta del buzón llega a su autor (sin importar mayúsculas del usuario) y a soporte', detalle());
+    ok(sCliente.recibidos.length === 0, 'socket: la respuesta del buzón no llega a otros clientes', detalle());
+
+    limpiar();
+    await llamar('POST', '/api/actividades', admin, { titulo: 'Revisar switch', asignado_a: 'CLIENTE PRUEBA', items: [{ texto: 'paso' }] });
+    await esperarAvisos(() => veces(sAdmin, 'actividadesCambio'));
+    ok(veces(sAdmin, 'actividadesCambio') === 1 && sCliente.recibidos.length === 0 && sOtra.recibidos.length === 0, 'socket: las actividades solo llegan a soporte (un cliente no puede verlas aunque se le asignen)', detalle());
+
+    // Un cliente no puede meterse a otras salas: las pone el servidor según la sesión y no atiende peticiones del navegador
+    limpiar();
+    for (const ev of ['join', 'unirse', 'unirseFolio', 'joinRoom', 'subscribe', 'suscribir']) {
+      for (const sala of ['F2', 'folio:F2', 'persona:otra persona', 'usuario:otra.persona', 'soporte']) sCliente.emit(ev, sala);
+    }
+    await esperar(100);
+    await llamar('POST', '/api/chat', admin, { folio: 'F2', texto: 'otro mensaje ajeno' });
+    await llamar('POST', '/api/actividades', admin, { titulo: 'Otra', asignado_a: 'ADMIN PRUEBA', items: [{ texto: 'paso' }] });
+    await esperarAvisos(() => veces(sOtra, 'nuevoMensajeChat', 'F2') && veces(sAdmin, 'actividadesCambio'));
+    ok(sCliente.connected && sCliente.recibidos.length === 0, 'socket: un cliente no puede unirse a la sala de un folio ajeno ni a la de soporte', detalle());
+
+    // Corte de red: el cliente se reconecta solo y el servidor le vuelve a asignar sus salas
+    const idAntes = sCliente.id;
+    const reconectado = new Promise(r => sCliente.once('connect', r));
+    sCliente.io.engine.close();
+    await Promise.race([reconectado, esperar(3000)]);
+    ok(sCliente.connected && sCliente.id !== idAntes, 'socket: el cliente se reconecta con una conexión nueva', `${idAntes} -> ${sCliente.id}`);
+    limpiar();
+    await llamar('POST', '/api/chat', admin, { folio: 'F1', texto: 'tras reconectar' });
+    await llamar('POST', '/api/chat', admin, { folio: 'F2', texto: 'ajeno tras reconectar' });
+    await esperarAvisos(() => veces(sCliente, 'nuevoMensajeChat', 'F1') && veces(sOtra, 'nuevoMensajeChat', 'F2'));
+    ok(veces(sCliente, 'nuevoMensajeChat', 'F1') === 1 && veces(sCliente, 'nuevoMensajeChat', 'F2') === 0, 'socket: tras reconectar sigue recibiendo lo suyo y nada ajeno', detalle());
+
+    // Cambios de nivel o baja con la conexión abierta: se aplican al refrescar el estado de los usuarios
+    const sTecnico = await abrirSocket(tecnicoSaliente);
+    conectados.push(sTecnico);
+    limpiar();
+    await llamar('POST', '/api/chat', admin, { folio: 'F1', texto: 'aviso para soporte' });
+    await esperarAvisos(() => veces(sTecnico, 'nuevoMensajeChat', 'F1'));
+    ok(veces(sTecnico, 'nuevoMensajeChat', 'F1') === 1, 'socket: un administrador recibe los avisos de cualquier folio', JSON.stringify(sTecnico.recibidos));
+    usuariosBd.find(u => u.id === 6).nivel = 'CLIENTE';
+    [s] = await llamar('PUT', '/api/usuarios/6', admin, { nombre: 'TECNICO', paterno: 'SALIENTE', username: 'tecnico.saliente', estatus: 'ACTIVO', nivel: 'CLIENTE' });
+    await esperar(200);
+    limpiar();
+    await llamar('POST', '/api/chat', admin, { folio: 'F1', texto: 'ya no es para soporte saliente' });
+    await esperarAvisos(() => veces(sCliente, 'nuevoMensajeChat', 'F1'));
+    ok(s === 200 && sTecnico.connected && sTecnico.recibidos.length === 0, 'socket: quien deja de ser administrador deja de recibir los avisos de soporte sin reconectar', JSON.stringify(sTecnico.recibidos));
+    usuariosBd.find(u => u.id === 6).estatus = 'INACTIVO';
+    const cerrado = new Promise(r => sTecnico.once('disconnect', r));
+    await llamar('PUT', '/api/usuarios/6', admin, { nombre: 'TECNICO', paterno: 'SALIENTE', username: 'tecnico.saliente', estatus: 'INACTIVO', nivel: 'CLIENTE' });
+    const motivo = await Promise.race([cerrado, esperar(2000).then(() => 'sigue conectado')]);
+    const reintento = await abrirSocket(tecnicoSaliente).then(x => { x.close(); return 'se conectó'; }, () => 'rechazado');
+    ok(motivo === 'io server disconnect' && reintento === 'rechazado', 'socket: un usuario dado de baja pierde su conexión en vivo y no puede volver a conectarse', `${motivo} / ${reintento}`);
+
+    // Revisión final: en todas las pruebas anteriores, ningún cliente recibió avisos de soporte ni de folios ajenos
+    const ajenos = (sock, propios) => sock.historial.filter(r => ['incidenteMasivo', 'urgenteFueraHorario', 'actividadesCambio'].includes(r.ev) || (r.d && r.d.folio && !propios.includes(r.d.folio)));
+    const ajenosCliente = ajenos(sCliente, ['F1', 'F3', folioCliente, folioCentinela, folioCopia]);
+    const ajenosOtra = ajenos(sOtra, ['F2', 'F3', 'F4']);
+    ok(ajenosCliente.length === 0 && ajenosOtra.length === 0, 'socket: ningún cliente recibió avisos de soporte ni de folios ajenos en toda la prueba', JSON.stringify({ ajenosCliente, ajenosOtra }));
+    conectados.forEach(x => x.close());
+
     // --- errores sin detalles internos
     const mal = await fetch(`http://127.0.0.1:${PUERTO}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cliente }, body: '{esto no es json' });
     const txtMal = await mal.text();
-    ok(mal.status === 400 && /formato/.test(txtMal) && !/at \w|node_modules|server\.cjs/.test(txtMal), 'un JSON roto responde 400 sin mostrar el stack', `${mal.status} ${txtMal.slice(0, 80)}`);
+    ok(mal.status === 400 && /formato/.test(txtMal) && !/\bat \w|node_modules|server\.cjs/.test(txtMal), 'un JSON roto responde 400 sin mostrar el stack', `${mal.status} ${txtMal.slice(0, 80)}`);
 
     // --- límite de intentos por usuario (cada intento llega desde otra IP para saltar el límite por IP)
     let ultimo;

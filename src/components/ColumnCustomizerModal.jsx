@@ -7,11 +7,12 @@ function ColumnCustomizerModal({ activeColumns, availableColumns, columnLabels, 
   const [tempAvailable, setTempAvailable] = useState([...availableColumns]);
   const [selectedToAdd, setSelectedToAdd] = useState(tempAvailable[0] || '');
 
+  // Sin bucle: solo cambia la selección si ya no está disponible, y la nueva (tempAvailable[0]) sí lo está
   useEffect(() => {
     if (tempAvailable.length > 0 && !tempAvailable.includes(selectedToAdd)) {
       setSelectedToAdd(tempAvailable[0]);
     }
-  }, [tempAvailable]);
+  }, [tempAvailable, selectedToAdd]);
 
   const handleAdd = () => {
     if (!selectedToAdd || !tempAvailable.includes(selectedToAdd)) return;

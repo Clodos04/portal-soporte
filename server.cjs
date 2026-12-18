@@ -189,6 +189,7 @@ const refrescarEstadoUsuarios = () => {
     filas.forEach(u => estadoUsuarios.set(Number(u.id), { activo: String(u.estatus || '').toUpperCase() === 'ACTIVO', admin: String(u.nivel || '').toUpperCase().includes('ADMIN') }));
     estadoUsuariosListo = true;
     ultimoRefrescoUsuarios = Date.now();
+    revisarSalasConectadas(); // los avisos en vivo siguen el mismo estado que la API
   });
 };
 setInterval(refrescarEstadoUsuarios, 60 * 1000).unref();
@@ -235,8 +236,8 @@ const requireAdmin = (req, res, next) => {
   });
 };
 
-const esHashBcrypt = (valor) => typeof valor === 'string' && /^\$2[aby]\$\d{2}\$/.test(valor);
-const hashPassword = (plano) => bcrypt.hashSync(String(plano), 10);
+// Definición compartida con scripts/migrar-passwords.cjs (mismo patrón de hash y mismo costo de bcrypt)
+const { esHashBcrypt, hashPassword } = require('./passwords.cjs');
 
 // Nunca exponer la contraseña al cliente
 const sanitizarUsuario = (u) => {
@@ -338,20 +339,72 @@ const registrarAuditoria = (folio, usuario, accion, cambios = [{}]) => {
 
 const nombreActor = (req) => (req.sesion && (req.sesion.nombre || req.sesion.username)) || 'Sistema';
 
-// Configuración de conexiones de Socket.io en tiempo real (requiere sesión válida)
+// ============================================================================
+// AVISOS EN VIVO (Socket.io): cada aviso llega solo a quien le corresponde
+// ============================================================================
+// El servidor pone cada conexión en sus salas a partir de la sesión; el navegador no puede elegirlas ni pedir otras.
+//   'soporte'             administradores: reciben todos los avisos.
+//   'usuario:<username>'  la persona por su usuario: avisos de su buzón (buzon_sugerencias.username).
+//   'persona:<nombre>'    la persona por su nombre completo: avisos de sus tickets. Es el mismo criterio con el que
+//                         autorizarFolio y la lista de tickets deciden de quién es un folio (tickets.creador), así que
+//                         el aviso de un folio llega exactamente a quien puede abrirlo.
+// Al reconectar, la conexión nueva vuelve a pasar por aquí y recupera sus salas. Cada vez que se refresca el estado
+// de los usuarios se revisan: quien deja de ser administrador sale de 'soporte' y quien es dado de baja se desconecta.
+
+// Normalización con la que se decide de quién es un ticket (lista de tickets, autorizarFolio y encuesta). La sala
+// 'persona:' usa la misma, así que quién puede abrir un folio y quién recibe sus avisos no pueden separarse.
+const claveNombre = (v) => String(v || '').trim().toLowerCase();
+const salaUsuario = (username) => (claveNombre(username) ? `usuario:${claveNombre(username)}` : null);
+const salaPersona = (nombre) => (claveNombre(nombre) ? `persona:${claveNombre(nombre)}` : null);
+
+// Emite a soporte y a las salas indicadas (las vacías se ignoran; quien está en varias lo recibe una sola vez)
+const emitirA = (salas, evento, datos) => {
+  const destino = io.to([...new Set(['soporte', ...salas.filter(Boolean)])]);
+  if (datos === undefined) destino.emit(evento);
+  else destino.emit(evento, datos);
+};
+
+// Aviso de un ticket (cambio o mensaje de chat): a soporte y a quien lo creó. `creadores` son los nombres que ya
+// conoce la ruta; si no los conoce (undefined), se busca el creador en la base.
+const avisarTicket = (evento, folio, creadores) => {
+  if (creadores !== undefined) {
+    emitirA(creadores.map(salaPersona), evento, { folio });
+    return;
+  }
+  db.query('SELECT creador FROM tickets WHERE folio = ? LIMIT 1', [String(folio || '')], (err, filas) => {
+    emitirA(!err && filas && filas[0] ? [salaPersona(filas[0].creador)] : [], evento, { folio });
+  });
+};
+
+// Aviso del buzón: a soporte y a quien escribió el comentario (por su usuario)
+const avisarBuzon = (evento, username, datos) => emitirA([salaUsuario(username)], evento, datos);
+
+// Conexiones en tiempo real: requieren sesión válida. La cookie se lee con el mismo cookie-parser que la API.
+const leerCookiesSocket = cookieParser();
 io.use((socket, next) => {
-  const cookies = Object.fromEntries(
-    String(socket.handshake.headers.cookie || '').split(';').map(c => c.trim()).filter(Boolean).map(c => {
-      const i = c.indexOf('=');
-      return [c.slice(0, i), decodeURIComponent(c.slice(i + 1))];
-    })
-  );
-  const sesion = sesionVigente(leerSesion(cookies[COOKIE_NAME]));
-  if (!sesion) return next(new Error('No autorizado'));
-  socket.data.sesion = sesion;
-  if (sesion.nivel === 'ADMINISTRADOR') socket.join('soporte'); // sala de soporte: avisos que no son para clientes
-  next();
+  leerCookiesSocket(socket.request, null, () => {
+    const token = socket.request.cookies && socket.request.cookies[COOKIE_NAME];
+    const sesion = sesionVigente(leerSesion(token));
+    if (!sesion) return next(new Error('No autorizado'));
+    socket.data.sesion = sesion;
+    socket.data.token = token;
+    socket.join([sesion.nivel === 'ADMINISTRADOR' ? 'soporte' : null, salaUsuario(sesion.username), salaPersona(sesion.nombre)].filter(Boolean));
+    next();
+  });
 });
+
+// Revisa las conexiones abiertas con el estado vigente de cada usuario (se llama cada vez que se refresca)
+const revisarSalasConectadas = () => {
+  try {
+    for (const socket of [...io.of('/').sockets.values()]) {
+      const sesion = sesionVigente(leerSesion(socket.data.token));
+      if (!sesion) { socket.disconnect(true); continue; }
+      socket.data.sesion = sesion;
+      if (sesion.nivel === 'ADMINISTRADOR') socket.join('soporte');
+      else socket.leave('soporte');
+    }
+  } catch (e) { console.error('No se pudieron revisar las conexiones en vivo:', e.message); }
+};
 
 io.on('connection', (socket) => {
   console.log(`🔌 Cliente conectado en tiempo real: ${socket.id}`);
@@ -527,9 +580,9 @@ app.get(['/api/me', '/me'], (req, res) => {
 app.get(['/api/tickets', '/tickets'], (req, res) => {
   // Un cliente solo recibe los tickets que él creó; el administrador recibe todos
   const esAdminSesion = req.sesion && req.sesion.nivel === 'ADMINISTRADOR';
-  const miNombre = String((req.sesion && req.sesion.nombre) || '').trim().toLowerCase();
+  const miNombre = claveNombre(req.sesion && req.sesion.nombre);
   const formatear = (results) => results
-    .filter(t => esAdminSesion || (miNombre && String(t.creador || '').trim().toLowerCase() === miNombre))
+    .filter(t => esAdminSesion || (miNombre && claveNombre(t.creador) === miNombre))
     .map(t => ({ ...t, notas: parseJsonSeguro(t.notas) }));
 
   // Carga reciente: /api/tickets?reciente=90 devuelve TODOS los tickets activos más los cerrados en los últimos
@@ -634,7 +687,7 @@ const continuarInsercionTicket = (ticketData, res, actor = 'Sistema', opcionesCr
     db.query('INSERT INTO tickets SET ?', filtrarColumnas('tickets', ticketData), (err, result) => {
       if (err) return res.status(500).json({ error: err.message });
       db.query('INSERT INTO mensajes_chat (folio, remitente, texto, hora) VALUES (?, ?, ?, ?)', [ticketData.folio, 'Sistema', primerMensaje, horaCorta], () => {
-        io.emit('ticketActualizado', { folio: ticketData.folio });
+        avisarTicket('ticketActualizado', ticketData.folio, [ticketData.creador]);
         if (!fueraDeHorario) alCrearTicketAsistente(ticketData);
         else registrarAuditoria(ticketData.folio, 'Sistema', 'CIERRE_AUTOMATICO', [{ campo: 'estatus', anterior: 'Abierto', nuevo: 'Cerrado (fuera de horario)' }]);
         if (urgente) {
@@ -774,7 +827,7 @@ app.post(['/api/tickets', '/tickets'], (req, res) => {
 
           db.query('INSERT INTO mensajes_chat (folio, remitente, texto, hora) VALUES (?, ?, ?, ?)', [nuevoFolio, 'Sistema', textoMensaje, horaCorta], (errChat) => {
             if (errChat) console.error("Error al registrar mensaje en chat:", errChat);
-            io.emit('ticketActualizado', { folio: nuevoFolio });
+            avisarTicket('ticketActualizado', nuevoFolio, [ticketData.creador]);
             registrarAuditoria(nuevoFolio, nombreActor(req), 'CREADO', [{ campo: 'asunto', anterior: null, nuevo: ticketData.asunto || ticketData.subcategoria || '' }]);
             res.json({ message: 'Ticket creado exitosamente', id: result.insertId, folio: nuevoFolio, esSubsecuente, fecha: fechaSolo });
           });
@@ -830,7 +883,8 @@ app.put(['/api/tickets/:folio', '/tickets/:folio'], (req, res) => {
         registrarAuditoria(req.params.folio, actor, accion, cambios);
       }
 
-      io.emit('ticketActualizado', { folio: req.params.folio });
+      // Si soporte cambió el creador, se avisa a quien lo tenía y a quien lo recibe
+      avisarTicket('ticketActualizado', req.params.folio, anterior ? [anterior.creador, ticketData.creador] : undefined);
       res.json({ message: 'Ticket actualizado correctamente' });
     });
   });
@@ -884,6 +938,7 @@ app.post(['/api/tickets/masivo', '/tickets/masivo'], async (req, res) => {
 
   const actor = nombreActor(req);
   const actualizados = [];
+  const creadores = new Map(); // folio -> creador, para avisar a cada dueño
   const noEncontrados = [];
   try {
     for (const folio of folios) {
@@ -903,11 +958,12 @@ app.post(['/api/tickets/masivo', '/tickets/masivo'], async (req, res) => {
         .map(c => ({ campo: c, anterior: previo[0][c], nuevo: cambios[c] }));
       if (detalle.length > 0) registrarAuditoria(folio, actor, 'EDICION_MASIVA', detalle);
       actualizados.push(folio);
+      creadores.set(folio, previo[0].creador);
     }
   } catch (err) {
     return res.status(500).json({ error: err.message, actualizados });
   }
-  actualizados.forEach(folio => io.emit('ticketActualizado', { folio }));
+  actualizados.forEach(folio => avisarTicket('ticketActualizado', folio, [creadores.get(folio)]));
   res.json({ message: 'Folios actualizados', actualizados, noEncontrados });
 });
 
@@ -932,7 +988,7 @@ app.post(['/api/tickets/:folio/copiar', '/tickets/:folio/copiar'], async (req, r
       registrarAuditoria(folio, actor, 'CREADO', [{ campo: 'asunto', anterior: null, nuevo: `Copia del folio ${req.params.folio}` }]);
       nuevos.push(folio);
     }
-    nuevos.forEach(folio => io.emit('ticketActualizado', { folio }));
+    nuevos.forEach(folio => avisarTicket('ticketActualizado', folio, [origen[0].creador]));
     res.json({ message: 'Copias creadas', folios: nuevos });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -985,12 +1041,13 @@ app.post(['/api/tickets/:folio/adjuntos', '/tickets/:folio/adjuntos'], (req, res
     if (!Buffer.isBuffer(buffer) || buffer.length === 0) return res.status(400).json({ error: 'El archivo está vacío.' });
     let nombre = '';
     try { nombre = decodeURIComponent(String(req.headers['x-nombre-archivo'] || '')); } catch (e) { /* nombre inválido */ }
+    // eslint-disable-next-line no-control-regex -- se quitan a propósito los caracteres de control del nombre de archivo
     nombre = path.basename(nombre).replace(/[\x00-\x1f]/g, '').slice(0, 200);
     const extension = path.extname(nombre).toLowerCase();
     if (!nombre || !EXTENSIONES_ADJUNTO[extension]) {
       return res.status(400).json({ error: 'Tipo de archivo no permitido. Usa imágenes, PDF, Office, TXT, CSV o ZIP.' });
     }
-    const ticket = await consulta('SELECT folio FROM tickets WHERE folio = ? LIMIT 1', [folio]);
+    const ticket = await consulta('SELECT folio, creador FROM tickets WHERE folio = ? LIMIT 1', [folio]);
     if (ticket.length === 0) return res.status(404).json({ error: 'No se encontró el ticket.' });
     const [{ total }] = await consulta('SELECT COUNT(*) AS total FROM ticket_adjuntos WHERE folio = ?', [folio]);
     if (total >= ADJUNTOS_POR_TICKET) return res.status(400).json({ error: `Máximo ${ADJUNTOS_POR_TICKET} archivos por ticket.` });
@@ -1002,7 +1059,7 @@ app.post(['/api/tickets/:folio/adjuntos', '/tickets/:folio/adjuntos'], (req, res
       [folio, nombre, nombreArchivo, EXTENSIONES_ADJUNTO[extension], buffer.length, nombreActor(req), obtenerFechaMySQL()]
     );
     registrarAuditoria(folio, nombreActor(req), 'ADJUNTO', [{ campo: 'adjunto', anterior: null, nuevo: nombre }]);
-    io.emit('ticketActualizado', { folio });
+    avisarTicket('ticketActualizado', folio, [ticket[0].creador]);
     res.json({ id: resultado.insertId, nombre, tamano: buffer.length });
   } catch (err) {
     console.error('Error al guardar adjunto:', err.message);
@@ -1044,7 +1101,7 @@ app.delete(['/api/adjuntos/:id', '/adjuntos/:id'], async (req, res) => {
     await consulta('DELETE FROM ticket_adjuntos WHERE id = ?', [filas[0].id]);
     fs.promises.unlink(path.join(UPLOADS_DIR, path.basename(filas[0].nombre_archivo))).catch(() => {});
     registrarAuditoria(filas[0].folio, nombreActor(req), 'ADJUNTO_ELIMINADO', [{ campo: 'adjunto', anterior: filas[0].nombre_original, nuevo: null }]);
-    io.emit('ticketActualizado', { folio: filas[0].folio });
+    avisarTicket('ticketActualizado', filas[0].folio);
     res.json({ message: 'Archivo eliminado' });
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -1065,7 +1122,7 @@ app.delete(['/api/tickets/:folio', '/tickets/:folio'], async (req, res) => {
     await consulta('DELETE FROM mensajes_chat WHERE folio = ?', [req.params.folio]);
     await consulta('DELETE FROM encuesta_feedback WHERE folio = ?', [req.params.folio]).catch(() => {});
     await consulta('DELETE FROM tickets WHERE folio = ?', [req.params.folio]);
-    io.emit('ticketActualizado', { folio: req.params.folio });
+    avisarTicket('ticketActualizado', req.params.folio, [t.creador]);
     res.json({ message: 'Ticket eliminado' });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1104,8 +1161,8 @@ const autorizarFolio = (req, res, folio, siguiente, opciones = {}) => {
   db.query('SELECT creador FROM tickets WHERE folio = ? LIMIT 1', [String(folio || '')], (err, filas) => {
     if (err) return res.status(500).json({ error: 'Error en el servidor' });
     if (!filas || filas.length === 0) return opciones.vacio ? res.json([]) : res.status(404).json({ error: 'No se encontró la solicitud.' });
-    const mio = String((req.sesion && req.sesion.nombre) || '').trim().toLowerCase();
-    if (!mio || String(filas[0].creador || '').trim().toLowerCase() !== mio) return res.status(403).json({ error: 'No tienes acceso a esta solicitud.' });
+    const mio = claveNombre(req.sesion && req.sesion.nombre);
+    if (!mio || claveNombre(filas[0].creador) !== mio) return res.status(403).json({ error: 'No tienes acceso a esta solicitud.' });
     siguiente();
   });
 };
@@ -1139,7 +1196,7 @@ const procesarMensajeChat = (req, res, { folio, remitente, texto, hora }) => {
   db.query('INSERT INTO mensajes_chat (folio, remitente, texto, hora) VALUES (?, ?, ?, ?)', [folio, remitente, texto, horaActual], (err, result) => {
     if (err) return res.status(500).json({ error: 'Error al guardar mensaje' });
 
-    io.emit('nuevoMensajeChat', { folio });
+    avisarTicket('nuevoMensajeChat', folio);
 
     if (!remitente || remitente.toUpperCase() === 'SISTEMA') {
       return res.json({ success: true, id: result.insertId });
@@ -1187,8 +1244,8 @@ const procesarMensajeChat = (req, res, { folio, remitente, texto, hora }) => {
               registrarAuditoria(folio, 'Sistema', 'CIERRE_AUTOMATICO', [{ campo: 'estatus', anterior: ticket.estatus, nuevo: 'Cerrado (flujo de chat)' }]);
             }
             db.query('INSERT INTO mensajes_chat (folio, remitente, texto, hora) VALUES (?, ?, ?, ?)', [folio, 'Sistema', evaluacion.textoRespuesta, horaActual], () => {
-              io.emit('nuevoMensajeChat', { folio });
-              io.emit('ticketActualizado', { folio });
+              avisarTicket('nuevoMensajeChat', folio, [ticket.creador]);
+              avisarTicket('ticketActualizado', folio, [ticket.creador]);
               return res.json({ success: true, id: result.insertId, cerradoAutomatico: evaluacion.cerrarTicket });
             });
           } else {
@@ -1471,8 +1528,8 @@ app.post(['/api/encuestas', '/encuestas'], (req, res) => {
     if (filasT.length === 0) return res.status(404).json({ error: 'La solicitud de esta encuesta no existe.' });
     const t = filasT[0];
     if (!String(t.estatus || '').toLowerCase().includes('cerrado')) return res.status(409).json({ error: 'Solo se puede calificar una solicitud cerrada.' });
-    const miNombre = String((req.sesion && req.sesion.nombre) || '').trim().toLowerCase();
-    if (!esAdminSesion && String(t.creador || '').trim().toLowerCase() !== miNombre) return res.status(403).json({ error: 'Solo quien creó la solicitud puede calificarla.' });
+    const miNombre = claveNombre(req.sesion && req.sesion.nombre);
+    if (!esAdminSesion && claveNombre(t.creador) !== miNombre) return res.status(403).json({ error: 'Solo quien creó la solicitud puede calificarla.' });
 
     db.query('SELECT id FROM encuestas WHERE folio = ? OR ticket_id = ? LIMIT 1', [t.folio, t.id], (errE, filasE) => {
       if (errE) return res.status(500).json({ error: errE.message });
@@ -1549,6 +1606,7 @@ app.get(['/api/kpis/tiempos', '/kpis/tiempos'], (req, res) => {
 // ============================================================================
 // MÓDULO: ACTIVIDADES (checklist asignado a técnicos). Solo soporte/administradores.
 // Cualquier técnico las ve; solo quien la creó la edita o elimina; el asignado (o quien la creó) marca los pasos.
+// Sus avisos en vivo van solo a la sala 'soporte': ahí está el técnico asignado y nadie más puede ver las actividades.
 // ============================================================================
 const limpiarItemsActividad = (items) => {
   if (!Array.isArray(items)) return [];
@@ -1590,7 +1648,7 @@ app.post(['/api/actividades', '/actividades'], (req, res) => {
     [titulo, String(req.body.descripcion || '').trim().slice(0, 2000), asignado, nombreActor(req), fechaLimiteValida(req.body.fecha_limite), JSON.stringify(items)],
     (err, r) => {
       if (err) return res.status(500).json({ error: 'No se pudo crear la actividad.' });
-      io.emit('actividadesCambio', { asignado_a: asignado, titulo, accion: 'asignada' });
+      io.to('soporte').emit('actividadesCambio', { asignado_a: asignado, titulo, accion: 'asignada' });
       res.json({ id: r.insertId });
     }
   );
@@ -1615,7 +1673,7 @@ app.put(['/api/actividades/:id', '/actividades/:id'], (req, res) => {
       [titulo, String(req.body.descripcion || '').trim().slice(0, 2000), asignado, fechaLimiteValida(req.body.fecha_limite), JSON.stringify(items), todoHecho(items) ? (a.fecha_completada || new Date()) : null, a.id],
       (errU) => {
         if (errU) return res.status(500).json({ error: 'No se pudo guardar la actividad.' });
-        io.emit('actividadesCambio', { asignado_a: asignado, titulo, accion: asignado !== a.asignado_a ? 'asignada' : 'editada' });
+        io.to('soporte').emit('actividadesCambio', { asignado_a: asignado, titulo, accion: asignado !== a.asignado_a ? 'asignada' : 'editada' });
         res.json({ ok: true });
       }
     );
@@ -1639,7 +1697,7 @@ app.put(['/api/actividades/:id/items/:itemId', '/actividades/:id/items/:itemId']
       [JSON.stringify(a.items), completa ? (a.fecha_completada || new Date()) : null, a.id],
       (errU) => {
         if (errU) return res.status(500).json({ error: 'No se pudo guardar el cambio.' });
-        io.emit('actividadesCambio', { asignado_a: a.asignado_a, titulo: a.titulo, accion: completa ? 'completada' : 'avance' });
+        io.to('soporte').emit('actividadesCambio', { asignado_a: a.asignado_a, titulo: a.titulo, accion: completa ? 'completada' : 'avance' });
         res.json({ ok: true, completa });
       }
     );
@@ -1652,7 +1710,7 @@ app.delete(['/api/actividades/:id', '/actividades/:id'], (req, res) => {
     if (filas[0].creado_por !== nombreActor(req)) return res.status(403).json({ error: 'Solo quien creó la actividad puede eliminarla.' });
     db.query('DELETE FROM actividades WHERE id = ?', [req.params.id], (errD) => {
       if (errD) return res.status(500).json({ error: 'No se pudo eliminar.' });
-      io.emit('actividadesCambio', { accion: 'eliminada' });
+      io.to('soporte').emit('actividadesCambio', { accion: 'eliminada' });
       res.json({ ok: true });
     });
   });
@@ -1801,7 +1859,7 @@ const alCrearTicketAsistente = (ticketData) => {
     if (consejo) registrarUsoConsejo(ticketData.folio, ticketData, { consejoId: consejo.id || null, consejoClave: consejo.clave });
     consultarIncidentes().then(grupos => {
       const g = grupos.find(x => x.campana === ticketData.campana && x.categoria === ticketData.categoria);
-      if (g) io.emit('incidenteMasivo', g);
+      if (g) io.to('soporte').emit('incidenteMasivo', g); // folios y campañas de varias personas: solo soporte
     }).catch(() => {});
   } catch (e) { console.error('Error en el asistente al crear ticket:', e.message); }
 };
@@ -2113,7 +2171,7 @@ app.post(['/api/buzon', '/buzon', '/CTI/api/buzon'], (req, res) => {
     fechaHora
   ], (err, result) => {
     if (err) return res.status(500).json({ error: err.message });
-    io.emit('nuevoFeedbackBuzon', { id: result.insertId, usuario, tipo });
+    avisarBuzon('nuevoFeedbackBuzon', username, { id: result.insertId, usuario, tipo });
     res.json({ success: true, id: result.insertId, fecha_creacion: fechaHora });
   });
 });
@@ -2125,10 +2183,12 @@ app.put(['/api/buzon/:id', '/buzon/:id', '/CTI/api/buzon/:id'], (req, res) => {
     [estatus || 'REVISADO', respuesta_admin || '', req.params.id],
     (err) => {
       if (err) return res.status(500).json({ error: err.message });
-      io.emit('actualizacionBuzon');
+      // Avisos a soporte y a quien escribió el comentario, nunca a los demás
       db.query('SELECT username, tipo FROM buzon_sugerencias WHERE id = ? LIMIT 1', [req.params.id], (errSel, filas) => {
-        if (!errSel && filas && filas.length > 0 && filas[0].username) {
-          io.emit('buzonRespondido', { username: filas[0].username, tipo: filas[0].tipo, estatus: estatus || 'REVISADO', conRespuesta: !!respuesta_admin });
+        const fila = !errSel && filas && filas.length > 0 ? filas[0] : null;
+        avisarBuzon('actualizacionBuzon', fila && fila.username);
+        if (fila && fila.username) {
+          avisarBuzon('buzonRespondido', fila.username, { username: fila.username, tipo: fila.tipo, estatus: estatus || 'REVISADO', conRespuesta: !!respuesta_admin });
         }
       });
       res.json({ success: true, message: 'Registro del buzón actualizado' });

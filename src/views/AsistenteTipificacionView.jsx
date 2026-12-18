@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { subirAdjunto, validarAdjunto, TIPOS_ADJUNTO } from '../utils/adjuntos';
 
-function AsistenteTipificacionView({ categorias = [], campanas = [], equipos = [], ticketsExistentes = [], user, usuarios = [], onGuardarTicket, onCancelar }) {
+function AsistenteTipificacionView({ categorias = [], campanas = [], equipos = [], user, onGuardarTicket, onCancelar }) {
   const [tipoReporte, setTipoReporte] = useState(null); // 'REPORTE' o 'CENTINELA'
   const [paso, setPaso] = useState(1);
   const [categoriaSeleccionada, setCategoriaSeleccionada] = useState(null);

@@ -10,9 +10,6 @@ const ESTILOS = {
   otro:    { clase: 'bg-indigo-500/10 text-indigo-300 border-indigo-500/25', punto: 'bg-indigo-400' }
 };
 
-// (la función vive en utils/estatus.js para poder usarla sin cargar React)
-export { tipoEstatus };
-
 export default function EtiquetaEstatus({ estatus }) {
   const estilo = ESTILOS[tipoEstatus(estatus)];
   return (
