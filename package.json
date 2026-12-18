@@ -12,7 +12,8 @@
     "test:asistente": "node pruebas/asistente.cjs",
     "test:seguridad": "node pruebas/seguridad.cjs",
     "test:frontend": "node --test pruebas/frontend-*.test.mjs",
-    "test": "node pruebas/asistente.cjs && node pruebas/seguridad.cjs && npm run test:frontend",
+    "test:passwords": "node pruebas/migrar-passwords.cjs",
+    "test": "node pruebas/asistente.cjs && node pruebas/seguridad.cjs && node pruebas/migrar-passwords.cjs && npm run test:frontend",
     "test:flujo": "node pruebas/flujo-produccion.mjs"
   },
   "dependencies": {

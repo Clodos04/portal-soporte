@@ -236,8 +236,8 @@ const requireAdmin = (req, res, next) => {
   });
 };
 
-const esHashBcrypt = (valor) => typeof valor === 'string' && /^\$2[aby]\$\d{2}\$/.test(valor);
-const hashPassword = (plano) => bcrypt.hashSync(String(plano), 10);
+// Definición compartida con scripts/migrar-passwords.cjs (mismo patrón de hash y mismo costo de bcrypt)
+const { esHashBcrypt, hashPassword } = require('./passwords.cjs');
 
 // Nunca exponer la contraseña al cliente
 const sanitizarUsuario = (u) => {
