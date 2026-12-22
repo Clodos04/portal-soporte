@@ -8,6 +8,7 @@ import useContarHasta from '../hooks/useContarHasta';
 import { ticketsPorDia } from '../utils/metricas';
 import AvisoHistorial from '../components/AvisoHistorial';
 import TarjetaCifra from '../components/TarjetaCifra';
+import HoyPorHora from '../components/analitica/HoyPorHora';
 const GraficaGrupos = lazy(() => import('../components/GraficaGrupos'));
 const Sparkline = lazy(() => import('../components/analitica/Sparkline'));
 const PanelAnalitica = lazy(() => import('../components/analitica/PanelAnalitica'));
@@ -367,6 +368,8 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
           </div>
       </div>
       )}
+
+      <HoyPorHora tickets={safeTickets} periodo={historial?.parcial ? `activos y cerrados de los últimos ${historial.dias} días` : 'todo el historial'} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-slate-800 rounded-2xl shadow-lg p-6 border border-slate-700">

@@ -6,6 +6,7 @@ import { exportarCSV, imprimirComoPDF } from '../utils/exportar';
 import AvisoHistorial from '../components/AvisoHistorial';
 import EncabezadoImpresion from '../components/EncabezadoImpresion';
 import ListaBarras from '../components/ListaBarras';
+import CalendarioSemanas from '../components/analitica/CalendarioSemanas';
 import SupervisorPanel from './SupervisorPanel';
 import EscCierra from '../components/EscCierra';
 import { parsearFechaLocal, calcularSLA, esTicketCerrado, META_SLA, semaforoCumplimiento, ESTILOS_SEMAFORO } from '../utils/sla';
@@ -451,6 +452,8 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
           <ListaBarras titulo="Tickets por campaña" datos={Object.values(porCampana)} total={totalTickets} />
         </div>
       )}
+
+      <CalendarioSemanas tickets={ticketsSinPeriodo} categorias={categorias} />
 
       {/* SECCIÓN ADICIONAL: CONSULTA DE HISTORIAL DE NODOS (SELECT NATIVO) */}
       <div className="bg-slate-800 border border-slate-700 p-5 sm:p-6 rounded-xl shadow-lg space-y-4 print:break-inside-avoid">

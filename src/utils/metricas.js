@@ -27,6 +27,15 @@ export function filtrarPorRango(tickets, dias, ahora = new Date()) {
   });
 }
 
+/** Texto de una semana a partir de su lunes: «2–8 nov» o «30 nov–6 dic». */
+export function etiquetaSemana(lunes) {
+  const domingo = new Date(lunes.getFullYear(), lunes.getMonth(), lunes.getDate() + 6);
+  const mes = (f) => ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][f.getMonth()];
+  return lunes.getMonth() === domingo.getMonth()
+    ? `${lunes.getDate()}–${domingo.getDate()} ${mes(domingo)}`
+    : `${lunes.getDate()} ${mes(lunes)}–${domingo.getDate()} ${mes(domingo)}`;
+}
+
 /** Tickets creados y cerrados por día en los últimos `dias` días (incluye los días sin movimiento). */
 export function ticketsPorDia(tickets, dias = 30, ahora = new Date()) {
   const inicio = inicioDelDia(new Date(ahora.getTime() - (dias - 1) * DIA_MS));
@@ -64,6 +73,33 @@ export function ticketsPorSemana(tickets, semanas = 13, ahora = new Date()) {
     if (esTicketCerrado(t)) sumar(fechaCierre(t), 'cerrados');
   });
   return [...mapa.values()];
+}
+
+/** Tickets creados por día, en semanas de lunes a domingo; la última es la de `fin`. `ahora` marca hoy y lo que falta. */
+export function calendarioSemanas(tickets, fin, semanas = 8, ahora = new Date()) {
+  const porDia = new Map();
+  tickets.forEach(t => {
+    const f = fechaCreacion(t);
+    if (f) porDia.set(claveFecha(f), (porDia.get(claveFecha(f)) || 0) + 1);
+  });
+  const ultimo = numeroDeSemana(fin);
+  const hoy = claveFecha(ahora);
+  return Array.from({ length: semanas }, (_, i) => {
+    const dia = (d) => new Date(ultimo.getFullYear(), ultimo.getMonth(), ultimo.getDate() - (semanas - 1 - i) * 7 + d);
+    const dias = Array.from({ length: 7 }, (_, d) => {
+      const clave = claveFecha(dia(d));
+      return { clave, creados: porDia.get(clave) || 0, esHoy: clave === hoy, futuro: clave > hoy };
+    });
+    return { clave: dias[0].clave, etiqueta: etiquetaSemana(dia(0)), dias, total: dias.reduce((s, d) => s + d.creados, 0) };
+  });
+}
+
+/** Hora u horas con más tickets de una fila de 24. null si no hay tickets o si empatan más de dos (ninguna destaca). */
+export function horaPico(fila) {
+  const cantidad = Math.max(...fila);
+  if (!cantidad) return null;
+  const horas = fila.flatMap((v, h) => (v === cantidad ? [h] : []));
+  return horas.length <= 2 ? { horas, cantidad } : null;
 }
 
 /** Fecha del ticket más reciente (o del más antiguo con `antiguo`), o null si ninguno tiene fecha. */
@@ -124,7 +160,7 @@ export function cumplimientoSlaSemanal(tickets, categorias, semanas = 8, ahora =
     if (sla.cumplido) fila.enSla += 1;
   });
   return filas.map(f => ({
-    semana: `${String(f.lunes.getDate()).padStart(2, '0')}/${String(f.lunes.getMonth() + 1).padStart(2, '0')}`,
+    semana: etiquetaSemana(f.lunes),
     cerrados: f.cerrados,
     enSla: f.enSla,
     cumplimiento: f.cerrados > 0 ? Math.round((f.enSla / f.cerrados) * 100) : null
@@ -179,6 +215,8 @@ export function compararConPeriodoAnterior(tickets, dias, ahora = new Date()) {
   const variacion = anterior > 0 ? Math.round(((actual - anterior) / anterior) * 100) : null;
   return { actual, anterior, variacion };
 }
+
+export const textoTickets = (n) => (n === 1 ? '1 ticket creado' : `${n} tickets creados`);
 
 export const formatearMinutos = (min) => {
   if (!min) return '0 min';
