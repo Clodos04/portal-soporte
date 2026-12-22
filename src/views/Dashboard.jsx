@@ -369,7 +369,7 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
       </div>
       )}
 
-      <HoyPorHora tickets={safeTickets} periodo={historial?.parcial ? `activos y cerrados de los últimos ${historial.dias} días` : 'todo el historial'} />
+      <HoyPorHora tickets={safeTickets} periodo={historial?.parcial ? `activos y cerrados de los últimos ${historial.dias} días` : 'todo el historial'} diasCerrados={historial?.parcial ? historial.dias : null} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-slate-800 rounded-2xl shadow-lg p-6 border border-slate-700">
