@@ -59,18 +59,21 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
   };
 
   useEffect(() => {
+    // Si una consulta falla devuelve null: esa parte sale vacía y el resto de la pantalla sigue funcionando
+    const pedir = (ruta) => fetch(ruta).then(res => (res.ok ? res.json() : null)).catch(() => null);
+    const lista = (v) => (Array.isArray(v) ? v : []);
     const cargarDatosSupervisor = async () => {
       try {
         setLoading(true);
         const [resTickets, resEncuestas, resTiempos, resCampanas, resUsuarios] = await Promise.all([
-          fetch('/api/tickets').then(res => res.json()),
-          fetch('/api/encuestas/reporte').then(res => res.json()),
-          fetch('/api/kpis/tiempos').then(res => res.json()),
-          fetch('/api/campanas').then(res => res.json()),
-          fetch('/api/usuarios').then(res => res.json())
+          pedir('/api/tickets'),
+          pedir('/api/encuestas/reporte'),
+          pedir('/api/kpis/tiempos'),
+          pedir('/api/campanas'),
+          pedir('/api/usuarios')
         ]);
 
-        const ticketsFormateados = (resTickets || []).map(t => {
+        const ticketsFormateados = lista(resTickets).map(t => {
           let notas = t.notas;
           if (typeof notas === 'string') {
             try { notas = JSON.parse(notas); } catch (e) { notas = []; }
@@ -79,11 +82,11 @@ function SupervisorPanel({ user, onVerDetallesCentinela, embebido = false }) {
         });
 
         setTickets(ticketsFormateados);
-        setEncuestasData(resEncuestas || { estadisticas: { promedio: 0, total: 0 }, historial: [] });
-        setKpiTiempos(resTiempos || []);
-        setCampanas(resCampanas || []);
+        setEncuestasData({ estadisticas: resEncuestas?.estadisticas || { promedio: 0, total: 0 }, historial: lista(resEncuestas?.historial) });
+        setKpiTiempos(lista(resTiempos));
+        setCampanas(lista(resCampanas));
         
-        const techs = (resUsuarios || []).filter(u => u.nivel === 'TECNICO' || u.nivel === 'TECNICO SUPERVISOR' || u.nivel === 'ADMINISTRADOR');
+        const techs = lista(resUsuarios).filter(u => u.nivel === 'TECNICO' || u.nivel === 'TECNICO SUPERVISOR' || u.nivel === 'ADMINISTRADOR');
         setTecnicos(techs);
       } catch (error) {
         console.error('Error cargando datos del panel de supervisor:', error);

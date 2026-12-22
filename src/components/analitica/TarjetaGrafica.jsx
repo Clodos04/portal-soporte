@@ -4,7 +4,7 @@ import { exportarGraficaComoPng } from '../../utils/exportarGrafica';
 import { useAvisos } from '../Avisos';
 
 // Contenedor común de las gráficas: título, descripción, acciones y botón "Exportar PNG".
-export default function TarjetaGrafica({ titulo, descripcion, acciones, exportable = true, className = '', children }) {
+export default function TarjetaGrafica({ titulo, descripcion, acciones, exportable = true, leyenda, className = '', children }) {
   const contenedorRef = useRef(null);
   const [exportando, setExportando] = useState(false);
   const { avisar } = useAvisos();
@@ -12,7 +12,7 @@ export default function TarjetaGrafica({ titulo, descripcion, acciones, exportab
   const exportar = async () => {
     setExportando(true);
     try {
-      await exportarGraficaComoPng(contenedorRef.current, titulo);
+      await exportarGraficaComoPng(contenedorRef.current, titulo, leyenda);
     } catch (error) {
       avisar(error.message || 'No se pudo exportar la gráfica.', 'error');
     } finally {

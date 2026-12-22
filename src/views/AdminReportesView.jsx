@@ -5,11 +5,12 @@ import { useAvisos } from '../components/Avisos';
 import { exportarCSV, imprimirComoPDF } from '../utils/exportar';
 import AvisoHistorial from '../components/AvisoHistorial';
 import EncabezadoImpresion from '../components/EncabezadoImpresion';
+import ListaBarras from '../components/ListaBarras';
 import SupervisorPanel from './SupervisorPanel';
 import EscCierra from '../components/EscCierra';
 import { parsearFechaLocal, calcularSLA, esTicketCerrado, META_SLA, semaforoCumplimiento, ESTILOS_SEMAFORO } from '../utils/sla';
 import { claveFecha } from '../utils/metricas';
-import { normalizarTexto } from '../utils/texto';
+import { normalizarTexto, nombrePresentable } from '../utils/texto';
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 const PERIODOS = [
@@ -213,7 +214,8 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
       return acc;
     }, {})
   ).sort((a, b) => b[1] - a[1]);
-  const maximoReportes = reportesPorNodo.length ? reportesPorNodo[0][1] : 0;
+  // El color lleno empieza en el umbral de requisición: con pocos reportes el mapa no debe verse alarmante
+  const maximoReportes = Math.max(UMBRAL_REQUISICION, reportesPorNodo.length ? reportesPorNodo[0][1] : 0);
 
   // Lista única de nodos con reportes previos
   const listaNodosConReportes = Array.from(
@@ -325,7 +327,7 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
           {esAdmin && onIrACentinela && (
             <button 
               onClick={onIrACentinela}
-              className="bg-purple-600 hover:bg-purple-500 text-white font-bold text-sm px-4 py-2 rounded-lg transition shadow flex items-center gap-2 cursor-pointer"
+              className="bg-slate-900 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-sm px-4 py-2 rounded-lg transition-colors flex items-center gap-2 cursor-pointer"
             >
               Panel Centinela
             </button>
@@ -401,136 +403,54 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
       {/* TARJETAS DE MÉTRICAS PRINCIPALES */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 print:grid-cols-6 print:*:break-inside-avoid gap-4">
         <div className="bg-slate-800 border border-slate-700 p-5 rounded-xl shadow">
-          <p className="text-slate-400 text-xs font-semibold">Tickets creados</p>
-          <p className="text-3xl font-extrabold text-white mt-2">{totalTickets}</p>
-          {variacionTotal !== null && (
+          <p className="text-slate-400 text-xs font-medium">Tickets creados</p>
+          <p className="text-3xl font-semibold text-white mt-2">{totalTickets}</p>
+          {totalAnterior > 0 && totalTickets === 0 && <p className="text-xs text-slate-400 mt-1">{totalAnterior} en el periodo anterior</p>}
+          {variacionTotal !== null && totalTickets > 0 && (
             <p className="text-xs text-slate-400 mt-1">{variacionTotal > 0 ? '+' : ''}{variacionTotal}% vs. periodo anterior ({totalAnterior})</p>
           )}
         </div>
         <div className="bg-slate-800 border border-slate-700 p-5 rounded-xl shadow">
-          <p className="text-slate-400 text-xs font-semibold">Abiertos</p>
-          <p className="text-3xl font-extrabold text-blue-400 mt-2">{abiertos}</p>
+          <p className="text-slate-400 text-xs font-medium flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />Abiertos</p>
+          <p className="text-3xl font-semibold text-white mt-2">{abiertos}</p>
         </div>
         <div className="bg-slate-800 border border-slate-700 p-5 rounded-xl shadow">
-          <p className="text-slate-400 text-xs font-semibold">En Proceso</p>
-          <p className="text-3xl font-extrabold text-amber-400 mt-2">{enProceso}</p>
+          <p className="text-slate-400 text-xs font-medium flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-amber-400" aria-hidden="true" />En Proceso</p>
+          <p className="text-3xl font-semibold text-white mt-2">{enProceso}</p>
         </div>
         <div className="bg-slate-800 border border-slate-700 p-5 rounded-xl shadow">
-          <p className="text-slate-400 text-xs font-semibold">Cerrados / Resueltos</p>
-          <p className="text-3xl font-extrabold text-emerald-400 mt-2">{cerrados}</p>
+          <p className="text-slate-400 text-xs font-medium flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-slate-500" aria-hidden="true" />Cerrados</p>
+          <p className="text-3xl font-semibold text-white mt-2">{cerrados}</p>
         </div>
         <div className="bg-slate-800 border border-slate-700 p-5 rounded-xl shadow">
-          <p className="text-slate-400 text-xs font-semibold">Cumplimiento de SLA</p>
-          <p className={`text-3xl font-extrabold mt-2 ${estiloSla.texto}`}>{cumplimientoSla === null ? '—' : `${cumplimientoSla}%`}</p>
-          <p className="text-xs text-slate-400 mt-1">Meta {META_SLA}% · {estiloSla.leyenda}</p>
+          <p className="text-slate-400 text-xs font-medium">Cumplimiento de SLA</p>
+          <p className="text-3xl font-semibold text-white mt-2">{cumplimientoSla === null ? '—' : `${cumplimientoSla}%`}</p>
+          <p className="text-xs text-slate-400 mt-1">Meta {META_SLA}% · <span className={cumplimientoSla === null ? '' : estiloSla.texto}>{estiloSla.leyenda}</span></p>
         </div>
         <div className="bg-slate-800 border border-slate-700 p-5 rounded-xl shadow">
-          <p className="text-slate-400 text-xs font-semibold">Satisfacción promedio</p>
+          <p className="text-slate-400 text-xs font-medium">Satisfacción promedio</p>
           <p className="text-3xl font-semibold text-white mt-2">{promedioSatisfaccion ?? '—'} </p>
           <p className="text-xs text-slate-400 mt-1">{encuestasPeriodo.length} {encuestasPeriodo.length === 1 ? 'encuesta' : 'encuestas'} en el periodo</p>
         </div>
       </div>
 
       {/* ANALÍTICAS DETALLADAS (al imprimir, las listas salen completas: ver index.css) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 print:grid-cols-3 print:*:break-inside-avoid gap-6">
-        
-        {/* Productividad por Técnico */}
-        <div className="bg-slate-800 border border-slate-700 p-6 rounded-xl shadow flex flex-col justify-between">
-          <div>
-            <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-              Productividad por Técnico
-            </h3>
-            {Object.keys(productividadTecnicos).length === 0 ? (
-              <p className="text-slate-500 text-sm italic">No hay registros suficientes</p>
-            ) : (
-              <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
-                {Object.values(productividadTecnicos).map((item, idx) => {
-                  const porcentaje = totalTickets > 0 ? Math.round((item.count / totalTickets) * 100) : 0;
-                  return (
-                    <div key={idx} className="space-y-1">
-                      <div className="flex justify-between text-sm">
-                        <span className="text-slate-300 font-medium">{item.nombre}</span>
-                        <span className="text-slate-400">{item.count} tickets ({porcentaje}%)</span>
-                      </div>
-                      <div className="w-full bg-slate-900 rounded-full h-2">
-                        <div className="bg-indigo-500 h-2 rounded-full" style={{ width: `${porcentaje}%` }}></div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          <div className="mt-6 pt-4 border-t border-slate-700 text-xs text-slate-400">
-            Mide el volumen de carga de trabajo atendida por cada elemento.
-          </div>
+      {totalTickets === 0 ? (
+        <div className="bg-slate-800 border border-slate-700 rounded-xl px-5 py-8 text-center">
+          <p className="text-sm font-medium text-slate-200">Sin tickets con este periodo y estos filtros</p>
+          {periodo !== 'todo' && ticketsSinPeriodo.length > 0 && (
+            <button type="button" onClick={() => setPeriodo('todo')} className="mt-4 px-4 py-2 rounded-lg text-sm font-medium border border-slate-700 text-slate-200 hover:bg-slate-700 transition-colors cursor-pointer print:hidden">
+              Ver todo el historial cargado ({ticketsSinPeriodo.length})
+            </button>
+          )}
         </div>
-
-        {/* Tickets por Categoría */}
-        <div className="bg-slate-800 border border-slate-700 p-6 rounded-xl shadow flex flex-col justify-between">
-          <div>
-            <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-              Tickets por Categoría
-            </h3>
-            {Object.keys(porCategoria).length === 0 ? (
-              <p className="text-slate-500 text-sm italic">No hay registros suficientes</p>
-            ) : (
-              <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
-                {Object.values(porCategoria).map((item, idx) => {
-                  const porcentaje = totalTickets > 0 ? Math.round((item.count / totalTickets) * 100) : 0;
-                  return (
-                    <div key={idx} className="space-y-1">
-                      <div className="flex justify-between text-sm">
-                        <span className="text-slate-300 font-medium">{item.nombre}</span>
-                        <span className="text-slate-400">{item.count} ({porcentaje}%)</span>
-                      </div>
-                      <div className="w-full bg-slate-900 rounded-full h-2">
-                        <div className="bg-emerald-500 h-2 rounded-full" style={{ width: `${porcentaje}%` }}></div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          <div className="mt-6 pt-4 border-t border-slate-700 text-xs text-slate-400">
-            Muestra las áreas de mayor demanda y recurrencia de incidencias.
-          </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-3 print:grid-cols-3 print:*:break-inside-avoid gap-4">
+          <ListaBarras titulo="Tickets por técnico" datos={Object.values(productividadTecnicos)} total={totalTickets} formatearNombre={nombrePresentable} />
+          <ListaBarras titulo="Tickets por categoría" datos={Object.values(porCategoria)} total={totalTickets} />
+          <ListaBarras titulo="Tickets por campaña" datos={Object.values(porCampana)} total={totalTickets} />
         </div>
-
-        {/* Distribución por Campaña */}
-        <div className="bg-slate-800 border border-slate-700 p-6 rounded-xl shadow flex flex-col justify-between">
-          <div>
-            <h3 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-              Distribución por Campaña
-            </h3>
-            {Object.keys(porCampana).length === 0 ? (
-              <p className="text-slate-500 text-sm italic">No hay registros suficientes</p>
-            ) : (
-              <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
-                {Object.values(porCampana).map((item, idx) => {
-                  const porcentaje = totalTickets > 0 ? Math.round((item.count / totalTickets) * 100) : 0;
-                  return (
-                    <div key={idx} className="space-y-1">
-                      <div className="flex justify-between text-sm">
-                        <span className="text-slate-300 font-medium">{item.nombre}</span>
-                        <span className="text-slate-400">{item.count} ({porcentaje}%)</span>
-                      </div>
-                      <div className="w-full bg-slate-900 rounded-full h-2">
-                        <div className="bg-purple-500 h-2 rounded-full" style={{ width: `${porcentaje}%` }}></div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          <div className="mt-6 pt-4 border-t border-slate-700 text-xs text-slate-400">
-            Analiza el comportamiento operativo por cada campaña o departamento.
-          </div>
-        </div>
-
-      </div>
+      )}
 
       {/* SECCIÓN ADICIONAL: CONSULTA DE HISTORIAL DE NODOS (SELECT NATIVO) */}
       <div className="bg-slate-800 border border-slate-700 p-5 sm:p-6 rounded-xl shadow-lg space-y-4 print:break-inside-avoid">

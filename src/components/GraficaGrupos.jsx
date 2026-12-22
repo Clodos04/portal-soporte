@@ -10,7 +10,7 @@ export default function GraficaGrupos({ datosGrupos, onSeleccionar }) {
 
   if (total === 0) {
     return (
-      <div className="h-full flex flex-col items-center justify-center text-center text-slate-400">
+      <div className="py-10 flex flex-col items-center justify-center text-center text-slate-400">
         <p className="text-sm font-medium text-slate-300">Sin tickets en este periodo</p>
         <p className="text-xs mt-1">Cambia a «Total» para ver el histórico.</p>
       </div>
@@ -18,7 +18,7 @@ export default function GraficaGrupos({ datosGrupos, onSeleccionar }) {
   }
 
   return (
-    <ul className="h-full overflow-y-auto pr-2 space-y-1" aria-label="Tickets por grupo">
+    <ul className="-mx-3 space-y-1" aria-label="Tickets por grupo">
       {datos.map((d, i) => {
         const porcentaje = Math.round((d.tickets / total) * 100);
         const ancho = maximo ? Math.max((d.tickets / maximo) * 100, d.tickets > 0 ? 2 : 0) : 0;

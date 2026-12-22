@@ -33,7 +33,7 @@ export default function MapaCalorHoras({ matriz, maximo }) {
               <div className="w-10 text-xs text-slate-400 shrink-0">{DIAS[d]}</div>
               {HORAS.map((h) => {
                 const cantidad = fila[h];
-                const intensidad = cantidad === 0 ? 0 : 0.2 + 0.8 * (cantidad / maximo);
+                const intensidad = cantidad === 0 ? 0 : 0.2 + 0.8 * (cantidad / Math.max(maximo, 3));
                 const activa = seleccion && seleccion.d === d && seleccion.h === h;
                 return (
                   <button
@@ -43,19 +43,21 @@ export default function MapaCalorHoras({ matriz, maximo }) {
                     onMouseLeave={() => setSeleccion(null)}
                     onBlur={() => setSeleccion(null)}
                     aria-label={`${DIAS[d]} a las ${hora(h)}: ${cantidad} ${cantidad === 1 ? 'ticket' : 'tickets'}`}
-                    className={`flex-1 h-6 mx-px rounded-sm transition-transform ${activa ? 'scale-125 z-10 ring-1 ring-white/60' : ''}`}
-                    style={{ backgroundColor: cantidad === 0 ? 'var(--color-slate-700)' : `rgba(94, 106, 210, ${intensidad})`, opacity: cantidad === 0 ? 0.35 : 1 }}
-                  />
+                    className={`flex-1 min-w-0 h-7 mx-px rounded text-[11px] font-medium tabular-nums ${activa ? 'z-10 ring-2 ring-slate-300' : ''}`}
+                    style={{ backgroundColor: cantidad === 0 ? 'var(--color-slate-900)' : `rgba(94, 106, 210, ${intensidad})`, color: intensidad >= 0.9 ? '#ffffff' : 'var(--color-slate-100)' }}
+                  >
+                    {cantidad > 0 ? cantidad : ''}
+                  </button>
                 );
               })}
             </div>
           ))}
         </div>
       </div>
-      <p className="text-xs text-slate-400 mt-3 h-4" aria-live="polite">
+      <p className="text-xs text-slate-400 mt-3 min-h-4" aria-live="polite">
         {seleccion
           ? `${DIAS[seleccion.d]} ${hora(seleccion.h)}: ${seleccion.cantidad} ${seleccion.cantidad === 1 ? 'ticket creado' : 'tickets creados'}`
-          : 'Pasa el cursor por una celda para ver el detalle.'}
+          : 'El número es la cantidad de tickets creados en esa hora.'}
         {!seleccion && fueraDeHorario > 0 && ` ${fueraDeHorario} ${fueraDeHorario === 1 ? 'ticket se creó' : 'tickets se crearon'} fuera del horario de atención y no aparecen aquí.`}
       </p>
     </div>

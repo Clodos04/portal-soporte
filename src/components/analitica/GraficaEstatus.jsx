@@ -14,6 +14,8 @@ export default function GraficaEstatus({ datos, onSeleccionar }) {
   const total = datos.reduce((suma, d) => suma + d.valor, 0);
   const visibles = datos.filter(d => d.valor > 0);
 
+  if (total === 0) return <p className="text-sm text-slate-500 py-16 text-center">Sin tickets creados en este periodo.</p>;
+
   return (
     <div className="flex flex-col items-center gap-5">
       <div className="relative h-52 w-52 shrink-0">
