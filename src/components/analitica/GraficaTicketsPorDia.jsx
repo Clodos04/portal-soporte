@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import useReducirMovimiento from '../../hooks/useReducirMovimiento';
 import { SERIES_TICKETS } from './series';
+import { etiquetaSemana } from '../../utils/metricas';
 
 const formatoCorto = (fecha) => {
   const [, m, d] = fecha.split('-');
@@ -10,7 +11,7 @@ const formatoCorto = (fecha) => {
 const formatoLargo = (fecha, porSemana) => {
   const dia = new Date(`${fecha}T00:00:00`);
   return porSemana
-    ? `Semana del ${dia.toLocaleDateString('es-MX', { day: 'numeric', month: 'long' })}`
+    ? `Semana del ${etiquetaSemana(dia)}`
     : dia.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
 };
 
@@ -55,7 +56,7 @@ export default function GraficaTicketsPorDia({ datos, porSemana = false }) {
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={datos} margin={{ top: 8, right: 8, left: -20, bottom: 0 }} barGap={2} barCategoryGap="22%">
             <CartesianGrid vertical={false} stroke="var(--color-slate-700)" />
-            <XAxis dataKey="fecha" tickFormatter={formatoCorto} interval="preserveStartEnd" minTickGap={18} axisLine={false} tickLine={false} tick={{ fill: 'var(--color-slate-400)', fontSize: 11 }} />
+            <XAxis dataKey="fecha" tickFormatter={porSemana ? (f) => etiquetaSemana(new Date(`${f}T00:00:00`)) : formatoCorto} interval="preserveStartEnd" minTickGap={18} axisLine={false} tickLine={false} tick={{ fill: 'var(--color-slate-400)', fontSize: 11 }} />
             <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: 'var(--color-slate-400)', fontSize: 11 }} />
             <Tooltip content={<Etiqueta porSemana={porSemana} />} cursor={{ fill: 'var(--color-slate-700)', opacity: 0.35 }} />
             {SERIES_TICKETS.filter(s => !ocultas[s.clave]).map(s => (

@@ -52,6 +52,16 @@
 :root { --grafica-creados: #7480e0; --grafica-cerrados: #10b981; }
 .light-mode { --grafica-creados: #5e6ad2; --grafica-cerrados: #059669; }
 
+/* Mapas de tickets: cinco tonos de menos a más y el color del número que se lee sobre cada uno */
+:root {
+  --calor-0: #1b1d21; --calor-1: #2d3373; --calor-2: #4650b4; --calor-3: #6c79ea; --calor-4: #a3acff; --calor-5: #e0e3ff;
+  --calor-texto-1: #ffffff; --calor-texto-2: #ffffff; --calor-texto-3: #0b0d1f; --calor-texto-4: #0b0d1f; --calor-texto-5: #0b0d1f;
+}
+.light-mode {
+  --calor-0: #edf0f5; --calor-1: #d3d8fb; --calor-2: #a3adf3; --calor-3: #7a86e6; --calor-4: #4651bd; --calor-5: #262e7e;
+  --calor-texto-1: #0b1220; --calor-texto-2: #0b1220; --calor-texto-3: #0b1220; --calor-texto-4: #ffffff; --calor-texto-5: #ffffff;
+}
+
 body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -272,6 +282,31 @@ img { outline: 1px solid rgba(255, 255, 255, 0.1); outline-offset: -1px; }
 @keyframes crecer-ancho { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .animate-crecer { transform-origin: left center; animation: crecer-ancho 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
+/* Mapas de tickets (Inicio y Reportes): los cuadros entran en ola y, al señalar uno, los demás se atenúan */
+.calor-mapa { display: grid; gap: 5px; }
+.calor-celda {
+  display: grid; place-items: center; min-width: 0; border-radius: 7px; background-color: var(--calor-0);
+  font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums;
+  transition: opacity 0.2s, scale 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: entrar-celda 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--orden, 0) * 35ms);
+}
+.calor-futura { background: none; border: 1px dashed var(--color-slate-600); }
+.calor-actual { box-shadow: 0 0 0 2px var(--color-slate-800), 0 0 0 4px var(--color-slate-50); }
+@media (hover: hover) {
+  .calor-mapa:has(.calor-celda:not(.calor-futura):hover) .calor-celda:not(:hover) { opacity: 0.45; }
+  .calor-celda:not(.calor-futura):hover { scale: 1.1; z-index: 1; }
+}
+@keyframes entrar-celda { from { opacity: 0; scale: 0.3; } }
+.medidor-valor { animation: medir 1.2s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@keyframes medir { from { stroke-dasharray: 0 200; } }
+/* Aún no se ven en pantalla: la animación espera en su primer cuadro */
+.calor-espera, .calor-espera .calor-celda { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .calor-celda, .medidor-valor { animation: none; transition: none; }
+  .calor-celda:hover { scale: 1 !important; }
+}
+
 /* Aviso flotante de alerta: entra una vez desde abajo (antes rebotaba sin parar) */
 @keyframes entrar-aviso { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 .animate-aviso { animation: entrar-aviso 0.35s cubic-bezier(0.22, 1, 0.36, 1) both; }
@@ -367,6 +402,9 @@ img { outline: 1px solid rgba(255, 255, 255, 0.1); outline-offset: -1px; }
     --color-red-200: #991b1b;
     --color-red-300: #b91c1c;
     --color-red-400: #b91c1c;
+
+    --calor-0: #edf0f5; --calor-1: #d3d8fb; --calor-2: #a3adf3; --calor-3: #7a86e6; --calor-4: #4651bd; --calor-5: #262e7e;
+    --calor-texto-1: #0b1220; --calor-texto-2: #0b1220; --calor-texto-3: #0b1220; --calor-texto-4: #ffffff; --calor-texto-5: #ffffff;
 
     color-scheme: light;
     color: var(--color-slate-200);

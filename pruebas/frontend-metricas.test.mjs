@@ -13,7 +13,8 @@ import { importarDeSrc, fechaTexto } from './frontend-apoyo.mjs';
 const {
   claveFecha, filtrarPorRango, ticketsPorDia, conteoPorEstatus, cumplimientoSlaSemanal,
   mapaDeCalorHoras, resolucionPromedio, compararConPeriodoAnterior, formatearMinutos,
-  ticketsPorSemana, semanasDeHistorial, fechaExtrema
+  ticketsPorSemana, semanasDeHistorial, fechaExtrema,
+  calendarioSemanas, horaPico, etiquetaSemana
 } = await importarDeSrc('utils/metricas.js');
 const { reportesPreviosDelEquipo, esEquipoReincidente, DIAS_REINCIDENCIA, MINIMO_ANTERIORES } = await importarDeSrc('utils/reincidencia.js');
 
@@ -89,9 +90,9 @@ describe('métricas por estatus y SLA', () => {
       { estatus: 'Cerrado', created_at: '2026-11-02 09:00:00', fecha_cierre: '2026-11-02 10:00:00' } // antes de las semanas pedidas
     ];
     assert.deepEqual(cumplimientoSlaSemanal(tickets, [{ nombre: 'REDES', sla: 1 }], 3, AHORA), [
-      { semana: '30/11', cerrados: 0, enSla: 0, cumplimiento: null },
-      { semana: '07/12', cerrados: 1, enSla: 0, cumplimiento: 0 },
-      { semana: '14/12', cerrados: 2, enSla: 1, cumplimiento: 50 }
+      { semana: '30 nov–6 dic', cerrados: 0, enSla: 0, cumplimiento: null },
+      { semana: '7–13 dic', cerrados: 1, enSla: 0, cumplimiento: 0 },
+      { semana: '14–20 dic', cerrados: 2, enSla: 1, cumplimiento: 50 }
     ]);
   });
 
@@ -223,6 +224,32 @@ describe('métricas por semana', () => {
       { fecha: '2026-12-07', creados: 1, cerrados: 0 },
       { fecha: '2026-12-14', creados: 1, cerrados: 1 }
     ]);
+  });
+
+  test('etiquetaSemana: va de lunes a domingo y nombra los dos meses si cambia', () => {
+    assert.equal(etiquetaSemana(new Date(2026, 10, 2)), '2–8 nov');
+    assert.equal(etiquetaSemana(new Date(2026, 10, 30)), '30 nov–6 dic');
+    assert.equal(etiquetaSemana(new Date(2026, 11, 28)), '28 dic–3 ene');
+  });
+
+  test('calendarioSemanas: ubica cada día y marca hoy y los que faltan', () => {
+    const filas = calendarioSemanas([
+      { created_at: '2026-12-17 08:00:00' }, { created_at: '2026-12-17 09:00:00' }, // jueves, hoy
+      { created_at: '2026-12-13 23:59:00' },                                         // domingo anterior
+      { created_at: '2026-12-06 23:59:00' }                                          // fuera de las 2 semanas
+    ], AHORA, 2, AHORA);
+    assert.deepEqual(filas.map(s => [s.clave, s.etiqueta, s.total]), [['2026-12-07', '7–13 dic', 1], ['2026-12-14', '14–20 dic', 2]]);
+    assert.deepEqual(filas[0].dias[6], { clave: '2026-12-13', creados: 1, esHoy: false, futuro: false });
+    assert.deepEqual(filas[1].dias[3], { clave: '2026-12-17', creados: 2, esHoy: true, futuro: false });
+    assert.equal(filas[1].dias[4].futuro, true);
+  });
+
+  test('horaPico: una o dos horas; null sin tickets o si empatan más', () => {
+    const fila = (valores) => Array.from({ length: 24 }, (_, h) => valores[h] || 0);
+    assert.deepEqual(horaPico(fila({ 9: 1, 12: 3 })), { horas: [12], cantidad: 3 });
+    assert.deepEqual(horaPico(fila({ 9: 2, 12: 2 })), { horas: [9, 12], cantidad: 2 });
+    assert.equal(horaPico(fila({})), null);
+    assert.equal(horaPico(fila({ 8: 1, 9: 1, 10: 1 })), null);
   });
 
   test('semanasDeHistorial: cubre desde el primer ticket, entre 4 y 26 semanas', () => {

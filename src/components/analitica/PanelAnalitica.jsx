@@ -5,13 +5,12 @@ import GraficaTicketsPorDia from './GraficaTicketsPorDia';
 import GraficaEstatus from './GraficaEstatus';
 import GraficaSla from './GraficaSla';
 import GraficaResolucion from './GraficaResolucion';
-import MapaCalorHoras from './MapaCalorHoras';
 import { SERIES_TICKETS } from './series';
 import { EstadoVacio } from '../Estados';
 import { calcularSLA, esTicketCerrado, META_SLA, semaforoCumplimiento, ESTILOS_SEMAFORO } from '../../utils/sla';
 import {
   filtrarPorRango, ticketsPorDia, ticketsPorSemana, semanasDeHistorial, fechaExtrema, conteoPorEstatus, cumplimientoSlaSemanal,
-  mapaDeCalorHoras, resolucionPromedio, compararConPeriodoAnterior, formatearMinutos
+  resolucionPromedio, compararConPeriodoAnterior, formatearMinutos
 } from '../../utils/metricas';
 
 const RANGOS = [
@@ -71,7 +70,6 @@ export default function PanelAnalitica({ tickets, categorias, onFiltrar }) {
       porDia: rango ? ticketsPorDia(tickets, rango === 1 ? 7 : rango) : ticketsPorSemana(tickets, semanasDeHistorial(tickets)),
       estatus: conteoPorEstatus(enRango),
       slaSemanal: cumplimientoSlaSemanal(tickets, categorias, rango <= 7 && rango > 0 ? 4 : rango === 30 ? 6 : semanasDeHistorial(tickets)),
-      mapa: mapaDeCalorHoras(enRango),
       resolucionCategoria: resolucionPromedio(enRango, 'categoria'),
       resolucionTecnico: resolucionPromedio(enRango, 'tecnico'),
       comparacion: compararConPeriodoAnterior(tickets, rango)
@@ -175,10 +173,6 @@ export default function PanelAnalitica({ tickets, categorias, onFiltrar }) {
           />
         </TarjetaGrafica>
       </div>
-
-      <TarjetaGrafica titulo="¿Cuándo se crean más tickets?" descripcion="Día de la semana y hora de creación, dentro del horario de atención (08:00 a 22:00)" exportable={false}>
-        <MapaCalorHoras matriz={datos.mapa.matriz} maximo={datos.mapa.maximo} />
-      </TarjetaGrafica>
       </>
       )}
     </section>
