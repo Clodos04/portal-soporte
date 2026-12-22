@@ -46,6 +46,43 @@ export function ticketsPorDia(tickets, dias = 30, ahora = new Date()) {
   return [...mapa.values()];
 }
 
+/** Tickets creados y cerrados por semana (lunes a domingo). `fecha` es el lunes de cada semana. */
+export function ticketsPorSemana(tickets, semanas = 13, ahora = new Date()) {
+  const lunesActual = numeroDeSemana(ahora);
+  const mapa = new Map();
+  for (let i = semanas - 1; i >= 0; i--) {
+    // Por calendario y no por milisegundos: un cambio de horario no recorre el lunes
+    const clave = claveFecha(new Date(lunesActual.getFullYear(), lunesActual.getMonth(), lunesActual.getDate() - i * 7));
+    mapa.set(clave, { fecha: clave, creados: 0, cerrados: 0 });
+  }
+  const sumar = (fecha, campo) => {
+    const fila = fecha && mapa.get(claveFecha(numeroDeSemana(fecha)));
+    if (fila) fila[campo] += 1;
+  };
+  tickets.forEach(t => {
+    sumar(fechaCreacion(t), 'creados');
+    if (esTicketCerrado(t)) sumar(fechaCierre(t), 'cerrados');
+  });
+  return [...mapa.values()];
+}
+
+/** Fecha del ticket más reciente (o del más antiguo con `antiguo`), o null si ninguno tiene fecha. */
+export function fechaExtrema(tickets, antiguo = false) {
+  return tickets.reduce((mejor, t) => {
+    const f = fechaCreacion(t);
+    if (!f) return mejor;
+    return !mejor || (antiguo ? f < mejor : f > mejor) ? f : mejor;
+  }, null);
+}
+
+/** Cuántas semanas abarca el historial cargado, entre 4 y 26 (medio año cabe sin amontonar las barras). */
+export function semanasDeHistorial(tickets, ahora = new Date()) {
+  const primera = fechaExtrema(tickets, true);
+  if (!primera) return 4;
+  const semanas = Math.round((numeroDeSemana(ahora) - numeroDeSemana(primera)) / (7 * DIA_MS)) + 1;
+  return Math.min(26, Math.max(4, semanas));
+}
+
 /** Conteo por estatus: Abierto / En proceso / Cerrado. */
 export function conteoPorEstatus(tickets) {
   const base = { abierto: 0, proceso: 0, cerrado: 0 };

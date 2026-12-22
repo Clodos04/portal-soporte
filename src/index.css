@@ -48,6 +48,10 @@
   --color-blue-700: #4c56b0;
 }
 
+/* Series de las gráficas: validadas para daltonismo y contraste sobre la tarjeta de cada modo */
+:root { --grafica-creados: #7480e0; --grafica-cerrados: #10b981; }
+.light-mode { --grafica-creados: #5e6ad2; --grafica-cerrados: #059669; }
+
 body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;

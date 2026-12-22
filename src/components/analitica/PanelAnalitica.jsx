@@ -6,10 +6,11 @@ import GraficaEstatus from './GraficaEstatus';
 import GraficaSla from './GraficaSla';
 import GraficaResolucion from './GraficaResolucion';
 import MapaCalorHoras from './MapaCalorHoras';
+import { SERIES_TICKETS } from './series';
 import { EstadoVacio } from '../Estados';
 import { calcularSLA, esTicketCerrado, META_SLA, semaforoCumplimiento, ESTILOS_SEMAFORO } from '../../utils/sla';
 import {
-  filtrarPorRango, ticketsPorDia, conteoPorEstatus, cumplimientoSlaSemanal,
+  filtrarPorRango, ticketsPorDia, ticketsPorSemana, semanasDeHistorial, fechaExtrema, conteoPorEstatus, cumplimientoSlaSemanal,
   mapaDeCalorHoras, resolucionPromedio, compararConPeriodoAnterior, formatearMinutos
 } from '../../utils/metricas';
 
@@ -21,7 +22,9 @@ const RANGOS = [
 ];
 
 function Variacion({ comparacion }) {
-  if (!comparacion || comparacion.variacion === null) return <span className="text-xs text-slate-500">sin periodo previo</span>;
+  if (comparacion?.actual === 0 && comparacion.anterior > 0) return <span className="text-xs text-slate-500">{comparacion.anterior} en el periodo anterior</span>;
+  if (!comparacion) return <span className="text-xs text-slate-500">en todo el historial</span>;
+  if (comparacion.variacion === null) return <span className="text-xs text-slate-500">sin periodo previo</span>;
   const { variacion } = comparacion;
   const Icono = variacion > 0 ? TrendingUp : variacion < 0 ? TrendingDown : Minus;
   // Más tickets no es "bueno" ni "malo" por sí mismo: se usa un color neutro
@@ -45,7 +48,10 @@ function Resumen({ titulo, valor, detalle, colorValor = 'text-white' }) {
 
 // Panel de analítica del inicio (solo administradores). Se carga bajo demanda porque usa Recharts.
 export default function PanelAnalitica({ tickets, categorias, onFiltrar }) {
-  const [rango, setRango] = useState(30);
+  // Arranca en 30 días; si en ese tiempo no hubo tickets arranca en «Todo» para no abrir con las gráficas vacías.
+  // null = la persona aún no elige (los tickets pueden llegar después de montar el panel)
+  const [rangoElegido, setRango] = useState(null);
+  const rango = rangoElegido ?? (filtrarPorRango(tickets, 30).length > 0 ? 30 : 0);
   const [agrupar, setAgrupar] = useState('categoria');
 
   const datos = useMemo(() => {
@@ -61,9 +67,10 @@ export default function PanelAnalitica({ tickets, categorias, onFiltrar }) {
       cumplimientoGlobal: cerrados.length ? Math.round((dentroDeSla / cerrados.length) * 100) : null,
       resolucionGlobal: ticketsResueltos ? Math.round(minutosTotales / ticketsResueltos) : null,
       // Con "Hoy" una sola barra no dice nada: la gráfica muestra la última semana
-      porDia: ticketsPorDia(tickets, rango === 1 ? 7 : (rango || 90)),
+      // y en «Todo» se agrupa por semana, porque tantos días no se distinguen
+      porDia: rango ? ticketsPorDia(tickets, rango === 1 ? 7 : rango) : ticketsPorSemana(tickets, semanasDeHistorial(tickets)),
       estatus: conteoPorEstatus(enRango),
-      slaSemanal: cumplimientoSlaSemanal(tickets, categorias, rango <= 7 && rango > 0 ? 4 : rango === 30 ? 6 : 12),
+      slaSemanal: cumplimientoSlaSemanal(tickets, categorias, rango <= 7 && rango > 0 ? 4 : rango === 30 ? 6 : semanasDeHistorial(tickets)),
       mapa: mapaDeCalorHoras(enRango),
       resolucionCategoria: resolucionPromedio(enRango, 'categoria'),
       resolucionTecnico: resolucionPromedio(enRango, 'tecnico'),
@@ -114,16 +121,27 @@ export default function PanelAnalitica({ tickets, categorias, onFiltrar }) {
     );
   }
 
+  const sinMovimiento = datos.enRango.length === 0 && datos.porDia.every(d => d.creados === 0 && d.cerrados === 0);
+  const ultimo = sinMovimiento ? fechaExtrema(tickets) : null;
+
   return (
     <section className="space-y-4" aria-label="Analítica">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-white tracking-tight">Analítica</h2>
-          <p className="text-xs text-slate-400 mt-0.5">Haz clic en una rebanada o en una barra para ver esos tickets en el listado.</p>
+          <p className="text-xs text-slate-400 mt-0.5">Haz clic en un estatus, una categoría o un técnico para ver esos tickets en el listado.</p>
         </div>
         {selectorRango}
       </div>
 
+      {sinMovimiento ? (
+        <div className="bg-slate-800 border border-slate-700 rounded-2xl px-5 py-8 text-center">
+          <p className="text-sm font-medium text-slate-200">{rango === 1 ? 'Sin tickets hoy ni en la última semana' : `Sin tickets en los últimos ${rango} días`}</p>
+          {ultimo && <p className="text-xs text-slate-400 mt-1">El más reciente se creó el {ultimo.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' })}.</p>}
+          <button type="button" onClick={() => setRango(0)} className="mt-4 px-4 py-2 rounded-lg text-sm font-medium border border-slate-700 text-slate-200 hover:bg-slate-700 transition-colors cursor-pointer">Ver todo el historial</button>
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Resumen titulo="Tickets creados" valor={datos.enRango.length} detalle={<Variacion comparacion={datos.comparacion} />} />
         <Resumen titulo="Tickets cerrados" valor={datos.cerradosTotal} detalle={<span className="text-xs text-slate-500">{datos.enRango.length - datos.cerradosTotal} siguen abiertos</span>} />
@@ -137,8 +155,8 @@ export default function PanelAnalitica({ tickets, categorias, onFiltrar }) {
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <TarjetaGrafica className="xl:col-span-2" titulo="Tickets por día" descripcion={rango === 1 ? 'Última semana (el resumen de arriba es de hoy)' : rango ? `Últimos ${rango} días` : 'Últimos 90 días'}>
-          <GraficaTicketsPorDia datos={datos.porDia} />
+        <TarjetaGrafica className="xl:col-span-2" titulo={rango ? 'Tickets por día' : 'Tickets por semana'} descripcion={rango === 1 ? 'Última semana (el resumen de arriba es de hoy)' : rango ? `Últimos ${rango} días` : `Últimas ${datos.porDia.length} semanas`} leyenda={SERIES_TICKETS}>
+          <GraficaTicketsPorDia datos={datos.porDia} porSemana={!rango} />
         </TarjetaGrafica>
         <TarjetaGrafica titulo="Tickets por estatus" descripcion="Haz clic para filtrar el listado">
           <GraficaEstatus datos={datos.estatus} onSeleccionar={filtrarPorEstatus} />
@@ -161,6 +179,8 @@ export default function PanelAnalitica({ tickets, categorias, onFiltrar }) {
       <TarjetaGrafica titulo="¿Cuándo se crean más tickets?" descripcion="Día de la semana y hora de creación, dentro del horario de atención (08:00 a 22:00)" exportable={false}>
         <MapaCalorHoras matriz={datos.mapa.matriz} maximo={datos.mapa.maximo} />
       </TarjetaGrafica>
+      </>
+      )}
     </section>
   );
 }

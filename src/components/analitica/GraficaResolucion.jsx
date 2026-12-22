@@ -1,5 +1,5 @@
 import React from 'react';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import useReducirMovimiento from '../../hooks/useReducirMovimiento';
 import { formatearMinutos } from '../../utils/metricas';
 import { nombrePresentable } from '../../utils/texto';
@@ -36,16 +36,15 @@ export default function GraficaResolucion({ datos, onSeleccionar, esPersona = fa
           <Tooltip content={<Etiqueta />} cursor={{ fill: 'var(--color-slate-700)', opacity: 0.35 }} />
           <Bar
             dataKey="minutos"
-            radius={[0, 6, 6, 0]}
+            fill="var(--grafica-creados)"
+            radius={[0, 4, 4, 0]}
             barSize={18}
             onClick={(d) => onSeleccionar && onSeleccionar(d.nombre)}
             isAnimationActive={!reducirMovimiento}
             animationDuration={800}
             label={{ position: 'right', fill: 'var(--color-slate-300)', fontSize: 11, formatter: (v) => formatearMinutos(v) }}
             style={{ cursor: onSeleccionar ? 'pointer' : 'default' }}
-          >
-            {datos.map((d, i) => <Cell key={d.nombre} fill={i === 0 ? 'var(--color-amber-400, #fbbf24)' : 'var(--color-indigo-500, #7480e0)'} />)}
-          </Bar>
+          />
         </BarChart>
       </ResponsiveContainer>
     </div>

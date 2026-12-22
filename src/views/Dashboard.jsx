@@ -5,8 +5,9 @@ import EtiquetaEstatus from '../components/EtiquetaEstatus';
 import { Plus, CheckCircle2, AlertOctagon, Clock } from 'lucide-react';
 import { calcularSLA, META_SLA, semaforoCumplimiento, ESTILOS_SEMAFORO } from '../utils/sla';
 import useContarHasta from '../hooks/useContarHasta';
-import { ticketsPorDia, cumplimientoSlaSemanal } from '../utils/metricas';
+import { ticketsPorDia } from '../utils/metricas';
 import AvisoHistorial from '../components/AvisoHistorial';
+import TarjetaCifra from '../components/TarjetaCifra';
 const GraficaGrupos = lazy(() => import('../components/GraficaGrupos'));
 const Sparkline = lazy(() => import('../components/analitica/Sparkline'));
 const PanelAnalitica = lazy(() => import('../components/analitica/PanelAnalitica'));
@@ -215,7 +216,7 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
   });
 
   const tendenciaCreados = ticketsPorDia(safeTickets, 7);
-  const tendenciaSla = cumplimientoSlaSemanal(safeTickets, categorias, 6);
+  const creadosSemana = tendenciaCreados.reduce((suma, d) => suma + d.creados, 0);
 
   // SLA real: cerrados dentro de su tiempo / (cerrados + abiertos ya vencidos)
   const estadosSla = safeTickets.map(t => calcularSLA(t, categorias));
@@ -241,13 +242,13 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
     const datos = encuestasPorTecnico[tec];
     const prom = datos.cantidad > 0 ? (datos.suma / datos.cantidad).toFixed(1) : '5.0';
     return { nombre: tec, promedio: isNaN(prom) ? '5.0' : prom, evaluaciones: datos.cantidad };
-  });
+  }).sort((a, b) => Number(b.promedio) - Number(a.promedio) || b.evaluaciones - a.evaluaciones);
 
   return (
     <div className="animate-fade-in space-y-6">
       <AvisoHistorial historial={historial} />
       <div className="flex flex-wrap gap-3 justify-between items-center mb-2">
-        <h1 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">Panel de Control de Inicio</h1>
+        <h1 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">Panel de control</h1>
         <button onClick={onIrANuevaSolicitud} className="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2.5 rounded-xl shadow-lg font-bold text-sm transition-colors cursor-pointer flex items-center gap-2">
           <Plus size={16} strokeWidth={2} /> Nueva solicitud
         </button>
@@ -281,58 +282,59 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
       ) : (
         <div className="flex items-center gap-3 bg-slate-800 border border-slate-700 rounded-2xl px-5 py-3">
           <CheckCircle2 size={18} strokeWidth={1.75} className="text-emerald-400 shrink-0" />
-          <p className="text-sm text-slate-300">Sin tickets en riesgo de SLA en este momento.</p>
+          <p className="text-sm text-slate-300">{ticketsSinAsignar.length === 0 ? 'Todo en orden: ningún ticket en riesgo de SLA ni sin asignar.' : 'Sin tickets en riesgo de SLA en este momento.'}</p>
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-6">
-        <div className="bg-slate-800 rounded-2xl shadow-lg p-5 border border-slate-700 flex flex-col justify-between">
-          <h3 className="text-xs font-medium text-slate-400 mb-4 text-center">Solicitudes Abiertas</h3>
-          <div className="flex justify-center items-center mb-4 px-2"><span className="text-4xl sm:text-5xl font-semibold text-white"><Numero valor={totalAbiertas} /></span></div>
-          <div className="w-full bg-slate-700 rounded-full h-2"><div className="bg-indigo-500 h-2 rounded-full" style={{ width: `${Math.min(totalAbiertas * 10, 100)}%` }}></div></div>
-        </div>
-
-        <div className="bg-slate-800 rounded-2xl shadow-lg p-5 border border-slate-700 flex flex-col justify-between">
-          <h3 className="text-xs font-medium text-slate-400 mb-4 text-center">En Proceso</h3>
-          <div className="flex justify-center items-center mb-4 px-2"><span className="text-4xl sm:text-5xl font-semibold text-white"><Numero valor={totalEnProceso} /></span></div>
-          <div className="w-full bg-slate-700 rounded-full h-2"><div className="bg-indigo-500 h-2 rounded-full" style={{ width: `${Math.min(totalEnProceso * 10, 100)}%` }}></div></div>
-        </div>
-
-        <div className="bg-slate-800 rounded-2xl shadow-lg p-5 border border-slate-700 flex flex-col justify-between">
-          <h3 className="text-xs font-medium text-slate-400 mb-4 text-center">Tickets Hoy ({fechaHoyMX})</h3>
-          <div className="flex justify-center items-center mb-4 px-2"><span className="text-4xl sm:text-5xl font-semibold text-white"><Numero valor={ticketsDeHoy.length} /></span></div>
-          <div className="-mt-2 mb-2">
-            <Suspense fallback={<div className="h-9" />}><Sparkline datos={tendenciaCreados} clave="creados" /></Suspense>
-            <p className="text-[11px] text-slate-500 text-center mt-0.5">creados · últimos 7 días</p>
-          </div>
-          <div className="w-full bg-slate-700 rounded-full h-2"><div className="bg-indigo-500 h-2 rounded-full" style={{ width: `${Math.min(ticketsDeHoy.length * 10, 100)}%` }}></div></div>
-        </div>
-
-        <div className="bg-slate-800 rounded-2xl shadow-lg p-5 border border-slate-700 flex flex-col justify-between">
-          <h3 className="text-xs font-medium text-slate-400 mb-4 text-center">Cumplimiento de SLA</h3>
-          <div className="flex justify-center items-center mb-4 px-2"><span className={`text-4xl sm:text-5xl font-semibold ${estiloSla.texto}`}>{porcentajeSla === null ? '—' : <Numero valor={porcentajeSla} sufijo="%" />}</span></div>
-          <div className="-mt-2 mb-2">
-            <Suspense fallback={<div className="h-9" />}><Sparkline datos={tendenciaSla} clave="cumplimiento" color={estiloSla.color} /></Suspense>
-            <p className="text-[11px] text-slate-500 text-center mt-0.5">por semana · últimas 6</p>
-          </div>
-          <div className="w-full bg-slate-700 rounded-full h-2"><div className={`${estiloSla.barra} h-2 rounded-full`} style={{ width: `${porcentajeSla ?? 0}%` }}></div></div>
-          <p className="text-[11px] text-slate-400 text-center mt-2">Meta {META_SLA}% · {estiloSla.leyenda}</p>
-        </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4">
+        <TarjetaCifra
+          titulo="Solicitudes abiertas"
+          valor={<Numero valor={totalAbiertas} />}
+          detalle={ticketsSinAsignar.length > 0 ? `${ticketsSinAsignar.length} sin asignar` : totalAbiertas > 0 ? 'Todas con técnico' : 'Ninguna pendiente'}
+          onClick={onIrASolicitudes && (() => onIrASolicitudes('activos', 'abierto'))}
+          ayuda="Ver las solicitudes abiertas"
+        />
+        <TarjetaCifra
+          titulo="En proceso"
+          valor={<Numero valor={totalEnProceso} />}
+          detalle={totalEnProceso > 0 ? 'Con un técnico trabajando' : 'Ninguna en curso'}
+          onClick={onIrASolicitudes && (() => onIrASolicitudes('activos', 'proceso'))}
+          ayuda="Ver las solicitudes en proceso"
+        />
+        <TarjetaCifra
+          titulo="Tickets de hoy"
+          valor={<Numero valor={ticketsDeHoy.length} />}
+          detalle={`${creadosSemana} en los últimos 7 días`}
+          extra={creadosSemana > 0 && <Suspense fallback={<span className="block h-9" />}><Sparkline datos={tendenciaCreados} clave="creados" /></Suspense>}
+        />
+        <TarjetaCifra
+          titulo="Cumplimiento de SLA"
+          valor={porcentajeSla === null ? '—' : <Numero valor={porcentajeSla} sufijo="%" />}
+          detalle={<><span className={estiloSla.texto}>{estiloSla.leyenda}</span> · {historial?.parcial ? `últimos ${historial.dias} días` : 'todo el historial'}</>}
+          extra={porcentajeSla !== null && (
+            <>
+              {/* La marca vertical es la meta: se ve cuánto falta para llegar */}
+              <span className="relative block h-2 rounded-full bg-slate-700">
+                <span className={`absolute inset-y-0 left-0 rounded-full ${estiloSla.barra}`} style={{ width: `${porcentajeSla}%` }} />
+                <span className="absolute -inset-y-1 w-0.5 rounded bg-slate-200" style={{ left: `${META_SLA}%` }} />
+              </span>
+              <span className="block text-[11px] text-slate-400 text-right mt-2">Meta {META_SLA}%</span>
+            </>
+          )}
+        />
       </div>
 
+      {ticketsSinAsignar.length > 0 && (
       <div className="bg-slate-800 rounded-2xl shadow-xl p-6 border border-slate-700">
         <div className="flex justify-between items-center mb-4">
           <h2 className="text-base font-semibold text-white flex items-center gap-2 tracking-tight">
-            Solicitudes Recientes en Espera / Sin Asignar
+            Solicitudes sin asignar
           </h2>
           <span className="bg-amber-500/20 text-amber-400 px-3 py-1 rounded-full text-xs font-bold border border-amber-500/30">
-            {ticketsSinAsignar.length} pendientes
+            {ticketsSinAsignar.length} {ticketsSinAsignar.length === 1 ? 'pendiente' : 'pendientes'}
           </span>
         </div>
 
-        {ticketsSinAsignar.length === 0 ? (
-          <EstadoVacio compacto icono={CheckCircle2} titulo="Todo asignado" descripcion="No hay tickets pendientes sin asignar en este momento." />
-        ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-h-72 overflow-y-auto pr-2">
             {ticketsSinAsignar.map(t => (
               <div key={t.folio} className="bg-slate-900/90 p-4 rounded-xl border border-slate-700 flex flex-col justify-between gap-3 shadow-sm hover:border-indigo-500/50 transition-colors">
@@ -363,15 +365,15 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
               </div>
             ))}
           </div>
-        )}
       </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-slate-800 rounded-2xl shadow-lg p-6 border border-slate-700">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-4">
             <div>
-              <h2 className="text-lg font-semibold text-slate-300 tracking-tight">Distribución por Grupo</h2>
-              <p className="text-xs text-slate-400">{soloHoyGrafica ? `Mostrando tickets creados hoy (${fechaHoyMX})` : `Mostrando histórico total (${safeTickets.length} tickets)`}</p>
+              <h2 className="text-base font-semibold text-white tracking-tight">Tickets por grupo</h2>
+              <p className="text-xs text-slate-400">{soloHoyGrafica ? 'Creados hoy' : historial?.parcial ? `Activos y cerrados de los últimos ${historial.dias} días` : 'Todo el historial'}</p>
             </div>
             <div className="flex items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-700">
               <button type="button" onClick={() => setSoloHoyGrafica(true)} className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${soloHoyGrafica ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}`}>
@@ -383,36 +385,36 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
             </div>
           </div>
 
-          <div className="h-80 w-full">
-            <Suspense fallback={<Esqueleto className="h-full w-full" />}>
+          <div className="max-h-80 overflow-y-auto w-full">
+            <Suspense fallback={<Esqueleto className="h-40 w-full" />}>
               <GraficaGrupos datosGrupos={datosGrupos} onSeleccionar={(grupo) => onIrASolicitudes && onIrASolicitudes('todos', '', grupo)} />
             </Suspense>
           </div>
         </div>
         
-        <div className="bg-slate-800 rounded-2xl shadow-lg p-6 border border-slate-700 flex flex-col justify-between">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-300 tracking-tight">Indicador de Satisfacción por Asesor</h2>
-            <p className="text-xs text-slate-400 mb-4">Promedio de encuestas obtenidas individualmente.</p>
-          </div>
-          
-          <div className="space-y-4 overflow-y-auto max-h-64 pr-2 my-auto">
-            {listaTecnicosRendimiento.length === 0 ? (
-              <p className="text-slate-500 italic text-center py-10">Aún no hay encuestas registradas para ningún asesor.</p>
-            ) : (
-              listaTecnicosRendimiento.map((tec, idx) => (
-                <div key={idx} className="bg-slate-900/60 p-4 rounded-xl border border-slate-700 flex justify-between items-center">
-                  <div>
-                    <h3 className="font-bold text-white">{tec.nombre}</h3>
-                    <p className="text-xs text-slate-400">Evaluaciones recibidas: {tec.evaluaciones}</p>
+        <div className="bg-slate-800 rounded-2xl shadow-lg p-6 border border-slate-700">
+          <h2 className="text-base font-semibold text-white tracking-tight">Satisfacción por técnico</h2>
+          <p className="text-xs text-slate-400 mb-4">Promedio de sus encuestas, de 1 a 5.</p>
+          {listaTecnicosRendimiento.length === 0 ? (
+            <p className="text-slate-500 text-sm text-center py-10">Aún no hay encuestas respondidas.</p>
+          ) : (
+            <ul className="space-y-4 overflow-y-auto max-h-72 pr-2">
+              {listaTecnicosRendimiento.map(tec => (
+                <li key={tec.nombre}>
+                  <div className="flex items-baseline justify-between gap-3 mb-1.5">
+                    <span className="text-sm text-slate-300 truncate">{nombrePresentable(tec.nombre)}</span>
+                    <span className="shrink-0 tabular-nums">
+                      <strong className="text-sm font-semibold text-white">{tec.promedio}</strong>
+                      <span className="text-xs text-slate-400 ml-1.5">{tec.evaluaciones} {tec.evaluaciones === 1 ? 'encuesta' : 'encuestas'}</span>
+                    </span>
                   </div>
-                  <div className="text-right">
-                    <span className="text-2xl font-semibold text-green-400 tracking-tight">{tec.promedio}</span>
-                                      </div>
-                </div>
-              ))
-            )}
-          </div>
+                  <div className="h-2 rounded-full bg-slate-900/70 overflow-hidden">
+                    <div className="h-full rounded-full bg-indigo-500 animate-crecer" style={{ width: `${(Number(tec.promedio) / 5) * 100}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
 

@@ -12,7 +12,8 @@ import { importarDeSrc, fechaTexto } from './frontend-apoyo.mjs';
 // metricas.js y reincidencia.js importan './sla' sin extensión (como permite Vite)
 const {
   claveFecha, filtrarPorRango, ticketsPorDia, conteoPorEstatus, cumplimientoSlaSemanal,
-  mapaDeCalorHoras, resolucionPromedio, compararConPeriodoAnterior, formatearMinutos
+  mapaDeCalorHoras, resolucionPromedio, compararConPeriodoAnterior, formatearMinutos,
+  ticketsPorSemana, semanasDeHistorial, fechaExtrema
 } = await importarDeSrc('utils/metricas.js');
 const { reportesPreviosDelEquipo, esEquipoReincidente, DIAS_REINCIDENCIA, MINIMO_ANTERIORES } = await importarDeSrc('utils/reincidencia.js');
 
@@ -204,5 +205,39 @@ describe('generarTicketsDemo (solo para ver las gráficas en desarrollo)', () =>
       }
       assert.notEqual(calcularSLA(t, [], AHORA).nivel, 'sin_fecha');
     }
+  });
+});
+
+describe('métricas por semana', () => {
+  const cerrado = (creado, cierre) => ({ estatus: 'Cerrado', created_at: creado, fecha_cierre: cierre });
+
+  test('ticketsPorSemana: agrupa de lunes a domingo e incluye las semanas sin movimiento', () => {
+    const filas = ticketsPorSemana([
+      { estatus: 'Abierto', created_at: '2026-12-14 00:00:00' }, // lunes de esta semana
+      cerrado('2026-12-13 23:59:00', '2026-12-14 08:00:00'),      // domingo anterior, cerrado esta semana
+      cerrado('2026-10-01 10:00:00', '2026-10-01 11:00:00')       // fuera de las 4 semanas
+    ], 4, AHORA);
+    assert.deepEqual(filas, [
+      { fecha: '2026-11-23', creados: 0, cerrados: 0 },
+      { fecha: '2026-11-30', creados: 0, cerrados: 0 },
+      { fecha: '2026-12-07', creados: 1, cerrados: 0 },
+      { fecha: '2026-12-14', creados: 1, cerrados: 1 }
+    ]);
+  });
+
+  test('semanasDeHistorial: cubre desde el primer ticket, entre 4 y 26 semanas', () => {
+    assert.equal(semanasDeHistorial([], AHORA), 4);
+    assert.equal(semanasDeHistorial([{ created_at: enDia(0) }], AHORA), 4);
+    assert.equal(semanasDeHistorial([{ created_at: '2026-11-04 10:00:00' }], AHORA), 7);
+    assert.equal(semanasDeHistorial([{ created_at: '2024-01-01 10:00:00' }], AHORA), 26);
+    const primero = { estatus: 'Abierto', created_at: '2026-11-04 10:00:00' };
+    assert.equal(ticketsPorSemana([primero], semanasDeHistorial([primero], AHORA), AHORA)[0].creados, 1);
+  });
+
+  test('fechaExtrema: el más reciente o el más antiguo; ignora tickets sin fecha', () => {
+    const lista = [{ created_at: '2026-11-04 10:00:00' }, {}, { created_at: '2026-12-01 09:00:00' }];
+    assert.equal(claveFecha(fechaExtrema(lista)), '2026-12-01');
+    assert.equal(claveFecha(fechaExtrema(lista, true)), '2026-11-04');
+    assert.equal(fechaExtrema([{}]), null);
   });
 });
