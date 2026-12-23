@@ -102,6 +102,39 @@ export function horaPico(fila) {
   return horas.length <= 2 ? { horas, cantidad } : null;
 }
 
+/**
+ * Tickets por hora entre dos fechas 'AAAA-MM-DD' (incluidas). `dias` trae un renglón por fecha, o null si son más de
+ * `maxDias`. `diaPico` es null si no hay tickets o si empatan varios días.
+ */
+export function horasEntreFechas(tickets, desde, hasta, maxDias = 14) {
+  const porHora = Array(24).fill(0);
+  const porFecha = new Map();
+  const incluidos = tickets.filter(t => {
+    const f = fechaCreacion(t);
+    if (!f || !t.created_at) return false;
+    const clave = claveFecha(f);
+    if (clave < desde || clave > hasta) return false;
+    if (!porFecha.has(clave)) porFecha.set(clave, Array(24).fill(0));
+    porFecha.get(clave)[f.getHours()] += 1;
+    porHora[f.getHours()] += 1;
+    return true;
+  });
+  const dias = [];
+  const [anio, mes, dia] = desde.split('-').map(Number);
+  for (let i = 0; i <= maxDias; i++) {
+    const clave = claveFecha(new Date(anio, mes - 1, dia + i));
+    if (clave > hasta) break;
+    dias.push({ clave, horas: porFecha.get(clave) || Array(24).fill(0) });
+  }
+  const totales = [...porFecha].map(([clave, horas]) => ({ clave, cantidad: horas.reduce((a, b) => a + b, 0) })).sort((a, b) => b.cantidad - a.cantidad);
+  return {
+    tickets: incluidos, total: incluidos.length, porHora,
+    dias: dias.length <= maxDias ? dias : null,
+    maximo: Math.max(0, ...[...porFecha.values()].flat()),
+    diaPico: totales.length && totales[0].cantidad !== totales[1]?.cantidad ? totales[0] : null
+  };
+}
+
 /** Fecha del ticket más reciente (o del más antiguo con `antiguo`), o null si ninguno tiene fecha. */
 export function fechaExtrema(tickets, antiguo = false) {
   return tickets.reduce((mejor, t) => {

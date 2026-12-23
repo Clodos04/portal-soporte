@@ -14,7 +14,7 @@ const {
   claveFecha, filtrarPorRango, ticketsPorDia, conteoPorEstatus, cumplimientoSlaSemanal,
   mapaDeCalorHoras, resolucionPromedio, compararConPeriodoAnterior, formatearMinutos,
   ticketsPorSemana, semanasDeHistorial, fechaExtrema,
-  calendarioSemanas, horaPico, etiquetaSemana
+  calendarioSemanas, horaPico, horasEntreFechas, etiquetaSemana
 } = await importarDeSrc('utils/metricas.js');
 const { reportesPreviosDelEquipo, esEquipoReincidente, DIAS_REINCIDENCIA, MINIMO_ANTERIORES } = await importarDeSrc('utils/reincidencia.js');
 
@@ -250,6 +250,24 @@ describe('métricas por semana', () => {
     assert.deepEqual(horaPico(fila({ 9: 2, 12: 2 })), { horas: [9, 12], cantidad: 2 });
     assert.equal(horaPico(fila({})), null);
     assert.equal(horaPico(fila({ 8: 1, 9: 1, 10: 1 })), null);
+  });
+
+  test('horasEntreFechas: incluye ambos extremos, un renglón por día y el día con más tickets', () => {
+    const lista = [
+      { created_at: '2026-12-19 23:59:00' }, { created_at: '2026-12-20 00:00:00' }, { created_at: '2026-12-22 09:10:00' },
+      { created_at: '2026-12-22 09:50:00' }, { created_at: '2026-12-22 23:59:00' }, { created_at: '2026-12-23 00:00:00' }
+    ];
+    const r = horasEntreFechas(lista, '2026-12-20', '2026-12-22');
+    assert.equal(r.total, 4);
+    assert.deepEqual(r.dias.map(d => d.clave), ['2026-12-20', '2026-12-21', '2026-12-22']);
+    assert.equal(r.dias[2].horas[9], 2);
+    assert.equal(r.porHora[23], 1);
+    assert.equal(r.maximo, 2);
+    assert.deepEqual(r.diaPico, { clave: '2026-12-22', cantidad: 3 });
+    assert.equal(horasEntreFechas(lista, '2026-12-19', '2026-12-20').diaPico, null);
+    assert.equal(horasEntreFechas([], '2026-12-20', '2026-12-20').total, 0);
+    assert.equal(horasEntreFechas(lista, '2026-12-01', '2026-12-14').dias.length, 14);
+    assert.equal(horasEntreFechas(lista, '2026-12-01', '2026-12-15').dias, null);
   });
 
   test('semanasDeHistorial: cubre desde el primer ticket, entre 4 y 26 semanas', () => {
