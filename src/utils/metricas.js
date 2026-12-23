@@ -135,6 +135,16 @@ export function horasEntreFechas(tickets, desde, hasta, maxDias = 14) {
   };
 }
 
+/** Tickets por hora y por día de la semana (lunes = 0). `pocosDatos`: menos de 50 tickets o de 4 semanas. */
+export function resumenHorasPico(tickets) {
+  const { matriz } = mapaDeCalorHoras(tickets);
+  const porDia = matriz.map(fila => fila.reduce((a, b) => a + b, 0));
+  const total = porDia.reduce((a, b) => a + b, 0);
+  const primero = fechaExtrema(tickets, true);
+  const dias = primero ? (fechaExtrema(tickets) - primero) / DIA_MS : 0;
+  return { total, porDia, porHora: matriz[0].map((_, h) => matriz.reduce((a, fila) => a + fila[h], 0)), pocosDatos: total < 50 || dias < 28 };
+}
+
 /** Fecha del ticket más reciente (o del más antiguo con `antiguo`), o null si ninguno tiene fecha. */
 export function fechaExtrema(tickets, antiguo = false) {
   return tickets.reduce((mejor, t) => {

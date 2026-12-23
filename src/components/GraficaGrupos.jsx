@@ -18,7 +18,7 @@ export default function GraficaGrupos({ datosGrupos, onSeleccionar }) {
   }
 
   return (
-    <ul className="-mx-3 space-y-1" aria-label="Tickets por grupo">
+    <ul className="space-y-1" aria-label="Tickets por grupo">
       {datos.map((d, i) => {
         const porcentaje = Math.round((d.tickets / total) * 100);
         const ancho = maximo ? Math.max((d.tickets / maximo) * 100, d.tickets > 0 ? 2 : 0) : 0;
