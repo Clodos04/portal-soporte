@@ -14,7 +14,7 @@ const {
   claveFecha, filtrarPorRango, ticketsPorDia, conteoPorEstatus, cumplimientoSlaSemanal,
   mapaDeCalorHoras, resolucionPromedio, compararConPeriodoAnterior, formatearMinutos,
   ticketsPorSemana, semanasDeHistorial, fechaExtrema,
-  calendarioSemanas, horaPico, horasEntreFechas, etiquetaSemana
+  calendarioSemanas, horaPico, horasEntreFechas, resumenHorasPico, etiquetaSemana
 } = await importarDeSrc('utils/metricas.js');
 const { reportesPreviosDelEquipo, esEquipoReincidente, DIAS_REINCIDENCIA, MINIMO_ANTERIORES } = await importarDeSrc('utils/reincidencia.js');
 
@@ -268,6 +268,17 @@ describe('métricas por semana', () => {
     assert.equal(horasEntreFechas([], '2026-12-20', '2026-12-20').total, 0);
     assert.equal(horasEntreFechas(lista, '2026-12-01', '2026-12-14').dias.length, 14);
     assert.equal(horasEntreFechas(lista, '2026-12-01', '2026-12-15').dias, null);
+  });
+
+  test('resumenHorasPico: suma por hora y por día, y avisa si hay pocos datos', () => {
+    const r = resumenHorasPico([{ created_at: '2026-12-14 12:10:00' }, { created_at: '2026-12-21 12:50:00' }, { created_at: '2026-12-20 06:00:00' }]);
+    assert.equal(r.total, 3);
+    assert.deepEqual(r.porDia, [2, 0, 0, 0, 0, 0, 1]);
+    assert.deepEqual([r.porHora[12], r.porHora[6]], [2, 1]);
+    assert.equal(r.pocosDatos, true);
+    const muchos = Array.from({ length: 60 }, (_, i) => ({ created_at: `2026-${i % 2 ? '10' : '12'}-10 09:00:00` }));
+    assert.equal(resumenHorasPico(muchos).pocosDatos, false);
+    assert.equal(resumenHorasPico([]).total, 0);
   });
 
   test('semanasDeHistorial: cubre desde el primer ticket, entre 4 y 26 semanas', () => {

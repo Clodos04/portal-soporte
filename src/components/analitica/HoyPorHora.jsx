@@ -1,16 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { mapaDeCalorHoras, horasEntreFechas, horaPico, claveFecha, textoTickets } from '../../utils/metricas';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { horasEntreFechas, horaPico, claveFecha, fechaExtrema, textoTickets } from '../../utils/metricas';
 import useAlVerse from '../../hooks/useAlVerse';
 import { CeldaCalor, EscalaCalor } from './calor';
+import HorasPico from './HorasPico';
 
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-const PLURAL = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados', 'domingos'];
 // Horario de atención: de 08:00 a 22:00 (última columna: 21:00 a 21:59)
 const HORAS = Array.from({ length: 14 }, (_, i) => 8 + i);
-const MAX_DIAS = 14; // con más días se agrupa por día de la semana
+const MAX_DIAS = 14; // con más días se muestran las horas pico de esas fechas, no un renglón por día
 const tramo = (h) => `${h}:00 a ${h + 1}:00`;
 const AYUDA = 'Pasa el cursor por una hora para ver el detalle.';
-const MODOS = [{ clave: 'hoy', texto: 'Hoy' }, { clave: 'historial', texto: 'Historial' }, { clave: 'fechas', texto: 'Elegir fechas' }];
+const MODOS = [{ clave: 'hoy', texto: 'Hoy' }, { clave: 'pico', texto: 'Horas pico' }, { clave: 'fechas', texto: 'Elegir fechas' }];
 
 const aFecha = (clave) => new Date(`${clave}T00:00:00`);
 const enTexto = (clave, opciones) => aFecha(clave).toLocaleDateString('es-MX', opciones);
@@ -44,11 +45,13 @@ function DatoHora({ titulo, fila, vacio }) {
   return <Dato titulo={titulo} valor="—" nota={sumar(fila) ? 'Varias horas empatadas' : vacio} />;
 }
 
-// Inicio: en qué horas llegan los tickets. Hoy y esta semana, todo el historial por día de la semana, o entre dos fechas.
-export default function HoyPorHora({ tickets, periodo, diasCerrados = null }) {
+// Inicio: en qué horas llegan los tickets. Hoy y su semana (con flechas para ver las anteriores), horas pico o entre dos
+// fechas. En la cuadrícula cada renglón es siempre un día con su fecha.
+export default function HoyPorHora({ tickets, diasCerrados = null }) {
   const [ahora, setAhora] = useState(() => new Date());
   const [modo, setModo] = useState('hoy');
   const [fechas, setFechas] = useState({ desde: '', hasta: '' });
+  const [atras, setAtras] = useState(0); // semanas hacia atrás; 0 = la actual
   const [detalle, setDetalle] = useState(AYUDA);
   const [ref, visto] = useAlVerse();
 
@@ -67,49 +70,61 @@ export default function HoyPorHora({ tickets, periodo, diasCerrados = null }) {
     // La primera vez propone los últimos 3 días; después recuerda lo que se eligió
     if (nuevo === 'fechas' && !fechas.desde && !fechas.hasta) setFechas({ desde: haceDias(2), hasta: hoy });
     setModo(nuevo);
+    setAtras(0);
     setDetalle(AYUDA);
   };
 
   // Con una sola fecha se muestra ese día; si quedaron al revés, se acomodan
   const [desde, hasta] = [fechas.desde || fechas.hasta, fechas.hasta || fechas.desde].sort();
   const porFechas = modo === 'fechas';
-  const esHistorial = modo === 'historial';
-  const lunes = haceDias(dia);
-  const domingo = haceDias(dia - 6);
+  const esPico = modo === 'pico';
+  const otraSemana = modo === 'hoy' && atras > 0;
+  const lunes = haceDias(dia + atras * 7);
+  const domingo = haceDias(dia + atras * 7 - 6);
   const sinFechas = porFechas && !desde;
 
   const vista = useMemo(() => {
-    const filasSemana = (mapa, donde) => mapa.matriz.map((horas, d) => ({
-      clave: DIAS[d], nombre: mayuscula(PLURAL[d]), horas, maximo: mapa.maximo, texto: `Los ${PLURAL[d]}${donde}`
+    if (modo === 'pico' || (modo === 'fechas' && !desde)) return null;
+    const r = modo === 'fechas' ? horasEntreFechas(tickets, desde, hasta, MAX_DIAS) : horasEntreFechas(tickets, lunes, domingo);
+    const filas = r.dias && r.dias.map(d => ({
+      clave: d.clave, fecha: d.clave, horas: d.horas, maximo: r.maximo, texto: mayuscula(diaLargo(d.clave)),
+      nombre: `${DIAS[indiceDia(aFecha(d.clave))]} ${enTexto(d.clave, { day: 'numeric', month: 'short' })}`
     }));
-    const filasDias = (r) => r.dias.map(d => ({
-      clave: d.clave, nombre: `${DIAS[indiceDia(aFecha(d.clave))]} ${Number(d.clave.slice(8))}`, horas: d.horas, maximo: r.maximo, texto: mayuscula(diaLargo(d.clave)), fecha: d.clave
-    }));
-    if (modo === 'fechas') {
-      if (!desde) return null;
-      const r = horasEntreFechas(tickets, desde, hasta, MAX_DIAS);
-      return { total: r.total, porHora: r.porHora, porDia: !!r.dias, diaPico: r.diaPico, filas: r.dias ? filasDias(r) : filasSemana(mapaDeCalorHoras(r.tickets), ' de esas fechas') };
-    }
-    const todo = mapaDeCalorHoras(tickets);
-    const general = todo.matriz.reduce((suma, fila) => suma.map((v, h) => v + fila[h]), Array(24).fill(0));
-    if (modo === 'historial') return { total: sumar(general), porHora: general, filas: filasSemana(todo, ' de todo el historial') };
-    const semana = horasEntreFechas(tickets, lunes, domingo);
-    const delDia = semana.dias.find(d => d.clave === hoy).horas;
-    return { total: sumar(delDia), delDia, porHora: semana.porHora, totalSemana: semana.total, general, filas: filasDias(semana) };
+    return { ...r, filas, delDia: filas?.find(f => f.fecha === hoy)?.horas };
   }, [tickets, modo, desde, hasta, hoy, lunes, domingo]);
 
+  // Fechas con tickets antes de la semana que se ve: hasta dónde se puede retroceder y cuál es la más cercana
+  const anteriores = useMemo(() => tickets.filter(t => { const f = t.created_at && fechaExtrema([t]); return f && claveFecha(f) < lunes; }), [tickets, lunes]);
+  const irAUltima = () => {
+    const f = fechaExtrema(anteriores);
+    const suLunes = new Date(f.getFullYear(), f.getMonth(), f.getDate() - indiceDia(f));
+    setAtras(Math.round((aFecha(haceDias(dia)) - suLunes) / (7 * 86400000)));
+  };
+
+  const muchosDias = porFechas && !!vista && !vista.filas;
+  const conPico = esPico || muchosDias;
   const fuera = vista ? vista.porHora.reduce((a, v, h) => a + (HORAS.includes(h) ? 0 : v), 0) : 0;
   const unDia = porFechas && !!desde && desde === hasta;
-  // Renglón grande: hoy, o la suma de los días elegidos (con un solo día sería repetirlo)
-  const principal = !vista || unDia ? null
-    : modo === 'hoy' ? { nombre: 'Hoy', horas: vista.delDia, texto: 'Hoy', fecha: hoy }
+  // Renglón grande con la suma de los días que se ven. En la semana actual el grande es el de hoy, en su lugar de la semana
+  const semanaActual = modo === 'hoy' && !otraSemana;
+  const principal = !vista || unDia || semanaActual ? null
     : { nombre: 'Total', horas: vista.porHora, texto: 'En total' };
-  const subtitulo = porFechas ? (vista?.porDia ? 'Cada día' : 'Por día de la semana · en esas fechas')
-    : esHistorial ? 'Juntando todos los lunes, todos los martes, etc.'
-    : `Esta semana · ${tituloFechas(lunes, domingo).toLowerCase()}${vista.totalSemana ? '' : ' · sin tickets todavía'}`;
+  const primero = esPico ? fechaExtrema(tickets, true) : null;
+  const titulo = esPico ? 'Horas pico'
+    : porFechas ? (sinFechas ? 'Elige las fechas' : tituloFechas(desde, hasta))
+    : otraSemana ? `Semana ${tituloFechas(lunes, domingo).toLowerCase()}`
+    : `Hoy, ${diaLargo(hoy)}`;
+  const totalHoy = vista?.delDia ? sumar(vista.delDia) : 0;
+  const resumen = esPico ? (primero ? `Con los tickets creados ${tituloFechas(claveFecha(primero), claveFecha(fechaExtrema(tickets))).replace(/^Del/, 'del')}.` : 'Aún no hay tickets.')
+    : sinFechas ? 'Pon al menos una fecha para ver sus tickets.'
+    : porFechas ? (vista.total ? `${textoTickets(vista.total)}.` : 'No se crearon tickets en esas fechas.')
+    : otraSemana ? (vista.total ? `${textoTickets(vista.total)}.` : 'No se crearon tickets esa semana.')
+    : totalHoy ? `${textoTickets(totalHoy)} hasta ahora.` : 'Aún no se crean tickets hoy.';
+  const subtitulo = `Esta semana · ${tituloFechas(lunes, domingo).toLowerCase()}${vista.total ? '' : ' · sin tickets todavía'}`;
   const esFutura = (fecha, h) => !!fecha && (fecha > hoy || (fecha === hoy && h > horaActual));
   const esActual = (fecha, h) => fecha === hoy && h === horaActual;
-  const faltanCerrados = porFechas && !sinFechas && diasCerrados && desde < haceDias(diasCerrados);
+  const faltanCerrados = !!vista && diasCerrados && (porFechas ? desde : lunes) < haceDias(diasCerrados);
+  const flecha = 'p-1.5 rounded-lg border border-slate-700 text-slate-300 hover:bg-slate-700 disabled:opacity-40 disabled:hover:bg-transparent transition-colors cursor-pointer disabled:cursor-default';
   const campo = 'bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm text-slate-200 focus:outline-none focus:border-indigo-500';
 
   const celdas = (fila, orden, alta) => HORAS.map((h, i) => (
@@ -122,15 +137,17 @@ export default function HoyPorHora({ tickets, periodo, diasCerrados = null }) {
     <section ref={ref} className="bg-slate-800 rounded-2xl shadow-lg p-5 sm:p-6 border border-slate-700" aria-label="Tickets por hora">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-white tracking-tight">{esHistorial ? 'Todo el historial' : !porFechas ? `Hoy, ${diaLargo(hoy)}` : sinFechas ? 'Elige las fechas' : tituloFechas(desde, hasta)}</h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            {sinFechas ? 'Pon al menos una fecha para ver sus tickets.'
-              : esHistorial ? `${textoTickets(vista.total)}${diasCerrados ? ` · ${periodo}` : ''}. No son solo de esta semana.`
-              : porFechas ? (vista.total ? `${textoTickets(vista.total)}.` : 'No se crearon tickets en esas fechas.')
-              : vista.total ? `${textoTickets(vista.total)} hasta ahora.` : 'Aún no se crean tickets hoy.'}
-          </p>
+          <h2 className="text-base font-semibold text-white tracking-tight">{titulo}</h2>
+          <p className="text-xs text-slate-400 mt-0.5">{resumen}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {modo === 'hoy' && (
+            <div className="flex items-center gap-1">
+              {otraSemana && <button type="button" onClick={() => setAtras(0)} className="px-2.5 py-1.5 text-xs font-medium text-indigo-400 hover:text-white transition-colors cursor-pointer">Volver a hoy</button>}
+              <button type="button" className={flecha} onClick={() => setAtras(a => a + 1)} disabled={!anteriores.length} aria-label="Semana anterior" title="Semana anterior"><ChevronLeft size={16} aria-hidden="true" /></button>
+              <button type="button" className={flecha} onClick={() => setAtras(a => a - 1)} disabled={!otraSemana} aria-label="Semana siguiente" title="Semana siguiente"><ChevronRight size={16} aria-hidden="true" /></button>
+            </div>
+          )}
           <div className="inline-flex bg-slate-900 border border-slate-700 rounded-lg p-0.5" role="group" aria-label="Días a mostrar">
             {MODOS.map(m => (
               <button key={m.clave} type="button" aria-pressed={modo === m.clave} onClick={() => cambiarModo(m.clave)}
@@ -146,42 +163,40 @@ export default function HoyPorHora({ tickets, periodo, diasCerrados = null }) {
         </div>
       </div>
 
-      {vista && (
+      {conPico && <HorasPico tickets={esPico ? tickets : vista.tickets} visto={visto} />}
+      {conPico && diasCerrados && (esPico || faltanCerrados) && <p className="text-xs text-slate-400 mt-5">No incluye los tickets cerrados de hace más de {diasCerrados} días.</p>}
+
+      {vista && !conPico && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 my-5">
-            {porFechas ? (
-              <>
-                <DatoHora titulo={unDia ? 'Hora con más tickets ese día' : 'Hora con más tickets en esas fechas'} fila={vista.porHora} vacio="Sin tickets en esas fechas" />
-                {!unDia && <Dato titulo="Día con más tickets" valor={vista.diaPico ? mayuscula(enTexto(vista.diaPico.clave, { weekday: 'long', day: 'numeric', month: 'short' })) : '—'} nota={vista.diaPico ? textoTickets(vista.diaPico.cantidad) : vista.total ? 'Varios días empatados' : 'Sin tickets en esas fechas'} />}
-              </>
-            ) : esHistorial ? (
-              <DatoHora titulo="Hora con más tickets en general" fila={vista.porHora} vacio="Sin tickets con hora registrada" />
-            ) : (
-              <>
-                <DatoHora titulo="Hora con más tickets hoy" fila={vista.delDia} vacio="Sin tickets todavía" />
-                <DatoHora titulo="Hora con más tickets esta semana" fila={vista.porHora} vacio="Sin tickets esta semana" />
-                <DatoHora titulo="Hora con más tickets en todo el historial" fila={vista.general} vacio="Sin tickets con hora registrada" />
-              </>
-            )}
+            {modo === 'hoy' && !otraSemana && <DatoHora titulo="Hora con más tickets hoy" fila={vista.delDia} vacio="Sin tickets todavía" />}
+            <DatoHora titulo={unDia ? 'Hora con más tickets ese día' : `Hora con más tickets ${porFechas ? 'en esas fechas' : otraSemana ? 'esa semana' : 'esta semana'}`} fila={vista.porHora} vacio="Sin tickets" />
+            {!unDia && <Dato titulo="Día con más tickets" valor={vista.diaPico ? mayuscula(enTexto(vista.diaPico.clave, { weekday: 'long', day: 'numeric', month: 'short' })) : '—'} nota={vista.diaPico ? textoTickets(vista.diaPico.cantidad) : vista.total ? 'Varios días empatados' : 'Sin tickets'} />}
           </div>
 
+          {modo === 'hoy' && !vista.total && anteriores.length > 0 && (
+            <button type="button" onClick={irAUltima} className="mb-4 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-700 transition-colors cursor-pointer">Ver la última semana con tickets</button>
+          )}
+
+          {semanaActual && <p className="text-xs text-slate-400 mb-3">{subtitulo}</p>}
           <div className="overflow-x-auto p-1 -m-1">
-            <div key={porFechas ? `${desde}/${hasta}` : modo} className={`calor-mapa min-w-[620px] ${visto ? '' : 'calor-espera'}`} style={{ gridTemplateColumns: `4rem repeat(${HORAS.length}, minmax(0, 1fr))` }} onMouseLeave={() => setDetalle(AYUDA)}>
+            <div key={porFechas ? `${desde}/${hasta}` : lunes} className={`calor-mapa min-w-[620px] ${visto ? '' : 'calor-espera'}`} style={{ gridTemplateColumns: `5rem repeat(${HORAS.length}, minmax(0, 1fr))` }} onMouseLeave={() => setDetalle(AYUDA)}>
               <span />
-              {HORAS.map(h => <span key={h} className={`text-[11px] text-center tabular-nums ${modo === 'hoy' && h === horaActual ? 'text-white font-semibold' : 'text-slate-400'}`}>{h}:00</span>)}
+              {HORAS.map(h => <span key={h} className={`text-[11px] text-center tabular-nums ${modo === 'hoy' && !otraSemana && h === horaActual ? 'text-white font-semibold' : 'text-slate-400'}`}>{h}:00</span>)}
               {principal && (
                 <>
                   <span className="text-sm font-semibold text-white self-center">{principal.nombre}</span>
                   {celdas(principal, 0, true)}
-                  <p className="text-xs text-slate-400 pt-4 pb-1" style={{ gridColumn: '1 / -1' }}>{subtitulo}</p>
+                  <p className="text-xs text-slate-400 pt-4 pb-1" style={{ gridColumn: '1 / -1' }}>Cada día</p>
                 </>
               )}
               {vista.filas.map((fila, f) => {
                 const esHoy = fila.fecha === hoy;
+                const grande = esHoy && semanaActual;
                 return (
                   <React.Fragment key={fila.clave}>
-                    <span className={`text-xs self-center whitespace-nowrap ${esHoy ? 'text-white font-semibold' : 'text-slate-400'}`}>{fila.nombre}{esHoy && <span className="text-indigo-400" aria-label="(hoy)"> •</span>}</span>
-                    {celdas(fila, f + 2, false)}
+                    <span className={`${grande ? 'text-sm' : 'text-xs'} self-center whitespace-nowrap ${esHoy ? 'text-white font-semibold' : 'text-slate-400'}`}>{grande ? 'Hoy' : fila.nombre}{esHoy && !grande && <span className="text-indigo-400" aria-label="(hoy)"> •</span>}</span>
+                    {celdas(fila, f + 2, grande)}
                   </React.Fragment>
                 );
               })}
