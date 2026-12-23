@@ -6,6 +6,7 @@ import { exportarCSV, imprimirComoPDF } from '../utils/exportar';
 import AvisoHistorial from '../components/AvisoHistorial';
 import EncabezadoImpresion from '../components/EncabezadoImpresion';
 import ListaBarras from '../components/ListaBarras';
+import ZonaSegura from '../components/ZonaSegura';
 import CalendarioSemanas from '../components/analitica/CalendarioSemanas';
 import SupervisorPanel from './SupervisorPanel';
 import EscCierra from '../components/EscCierra';
@@ -453,7 +454,9 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
         </div>
       )}
 
-      <CalendarioSemanas tickets={ticketsSinPeriodo} categorias={categorias} />
+      <ZonaSegura nombre="Tickets creados por día">
+        <CalendarioSemanas tickets={ticketsSinPeriodo} categorias={categorias} />
+      </ZonaSegura>
 
       {/* SECCIÓN ADICIONAL: CONSULTA DE HISTORIAL DE NODOS (SELECT NATIVO) */}
       <div className="bg-slate-800 border border-slate-700 p-5 sm:p-6 rounded-xl shadow-lg space-y-4 print:break-inside-avoid">

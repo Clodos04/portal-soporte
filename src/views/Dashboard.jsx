@@ -8,6 +8,7 @@ import useContarHasta from '../hooks/useContarHasta';
 import { ticketsPorDia } from '../utils/metricas';
 import AvisoHistorial from '../components/AvisoHistorial';
 import TarjetaCifra from '../components/TarjetaCifra';
+import ZonaSegura from '../components/ZonaSegura';
 import HoyPorHora from '../components/analitica/HoyPorHora';
 const GraficaGrupos = lazy(() => import('../components/GraficaGrupos'));
 const Sparkline = lazy(() => import('../components/analitica/Sparkline'));
@@ -369,7 +370,9 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
       </div>
       )}
 
-      <HoyPorHora tickets={safeTickets} diasCerrados={historial?.parcial ? historial.dias : null} />
+      <ZonaSegura nombre="Tickets por hora">
+        <HoyPorHora tickets={safeTickets} diasCerrados={historial?.parcial ? historial.dias : null} />
+      </ZonaSegura>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-slate-800 rounded-2xl shadow-lg p-6 border border-slate-700">
@@ -422,11 +425,13 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
       </div>
 
       <Suspense fallback={<div className="grid grid-cols-1 xl:grid-cols-3 gap-4"><Esqueleto className="h-72 xl:col-span-2" /><Esqueleto className="h-72" /></div>}>
-        <PanelAnalitica
-          tickets={safeTickets}
-          categorias={categorias}
-          onFiltrar={(filtro, busqueda) => onIrASolicitudes && onIrASolicitudes(filtro, busqueda)}
-        />
+        <ZonaSegura nombre="Analítica">
+          <PanelAnalitica
+            tickets={safeTickets}
+            categorias={categorias}
+            onFiltrar={(filtro, busqueda) => onIrASolicitudes && onIrASolicitudes(filtro, busqueda)}
+          />
+        </ZonaSegura>
       </Suspense>
     </div>
   );
