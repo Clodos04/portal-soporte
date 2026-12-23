@@ -120,7 +120,7 @@ export default function HoyPorHora({ tickets, diasCerrados = null }) {
     : porFechas ? (vista.total ? `${textoTickets(vista.total)}.` : 'No se crearon tickets en esas fechas.')
     : otraSemana ? (vista.total ? `${textoTickets(vista.total)}.` : 'No se crearon tickets esa semana.')
     : totalHoy ? `${textoTickets(totalHoy)} hasta ahora.` : 'Aún no se crean tickets hoy.';
-  const subtitulo = `Esta semana · ${tituloFechas(lunes, domingo).toLowerCase()}${vista.total ? '' : ' · sin tickets todavía'}`;
+  const subtitulo = semanaActual && `Esta semana · ${tituloFechas(lunes, domingo).toLowerCase()}${vista.total ? '' : ' · sin tickets todavía'}`;
   const esFutura = (fecha, h) => !!fecha && (fecha > hoy || (fecha === hoy && h > horaActual));
   const esActual = (fecha, h) => fecha === hoy && h === horaActual;
   const faltanCerrados = !!vista && diasCerrados && (porFechas ? desde : lunes) < haceDias(diasCerrados);
@@ -178,7 +178,7 @@ export default function HoyPorHora({ tickets, diasCerrados = null }) {
             <button type="button" onClick={irAUltima} className="mb-4 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-700 transition-colors cursor-pointer">Ver la última semana con tickets</button>
           )}
 
-          {semanaActual && <p className="text-xs text-slate-400 mb-3">{subtitulo}</p>}
+          {subtitulo && <p className="text-xs text-slate-400 mb-3">{subtitulo}</p>}
           <div className="overflow-x-auto p-1 -m-1">
             <div key={porFechas ? `${desde}/${hasta}` : lunes} className={`calor-mapa min-w-[620px] ${visto ? '' : 'calor-espera'}`} style={{ gridTemplateColumns: `5rem repeat(${HORAS.length}, minmax(0, 1fr))` }} onMouseLeave={() => setDetalle(AYUDA)}>
               <span />
