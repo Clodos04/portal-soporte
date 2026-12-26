@@ -14,7 +14,7 @@ const huella = (guardada) => require('crypto').createHmac('sha256', SECRETO).upd
 const consultas = [];
 
 // Dueño (creador) de cada folio simulado. F4 tiene el nombre con otras mayúsculas y espacios.
-const CREADORES = { F1: 'CLIENTE PRUEBA', F2: 'OTRA PERSONA', F3: 'CLIENTE PRUEBA', F4: '  Otra Persona ', F5: 'CLIENTE PRUEBA' };
+const CREADORES = { F1: 'CLIENTE PRUEBA', F2: 'OTRA PERSONA', F3: 'CLIENTE PRUEBA', F4: '  Otra Persona ', F5: 'CLIENTE PRUEBA', F6: 'ADMIN PRUEBA' };
 // Estado de los usuarios en la base simulada (las pruebas de avisos en vivo cambian al usuario 6)
 const usuariosBd = [
   { id: 1, estatus: 'ACTIVO', nivel: 'ADMINISTRADOR', username: 'a', nombre: 'ADMIN', paterno: 'PRUEBA', password: 'clave-vieja' }, { id: 2, estatus: 'ACTIVO', nivel: 'CLIENTE' },
@@ -32,6 +32,7 @@ const responder = (q, params) => {
     const c = CREADORES[String(params[0])];
     return c ? [{ creador: c }] : [];
   }
+  if (/SELECT \* FROM tickets WHERE folio/.test(q) && String(params[0]) === 'F6') return [{ id: 6, folio: 'F6', creador: CREADORES.F6, estatus: 'En Proceso', tecnico: 'OTRO TECNICO' }];
   if (/SELECT \* FROM tickets WHERE folio/.test(q)) return String(params[0]) === 'F5' ? [{ id: 5, folio: 'F5', creador: CREADORES.F1, estatus: 'Cerrado', tecnico: 'Sin Asignar' }] : String(params[0]) === 'F3' ? [{ id: 3, folio: 'F3', creador: CREADORES.F3, estatus: 'Abierto', tecnico: 'Sin Asignar' }] : [];
   if (/SELECT folio(, creador)? FROM tickets WHERE folio/.test(q)) {
     const c = CREADORES[String(params[0])];
@@ -47,6 +48,9 @@ const responder = (q, params) => {
   if (/SELECT \* FROM usuarios$/.test(q)) return [
     { id: 1, username: 'a', password: '$2b$10$xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', nombre: 'ADMIN', paterno: 'PRUEBA', nivel: 'ADMINISTRADOR', estatus: 'ACTIVO', campana: 'X', gruposAsignados: '["SOPORTE"]' }
   ];
+  if (/SELECT \* FROM actividades WHERE id/.test(q) && ['31', '32'].includes(String(params[0]))) {
+    return [{ id: Number(params[0]), titulo: 'Revisar', creado_por: 'JEFE DE TURNO', asignado_a: String(params[0]) === '31' ? 'tecnico.saliente' : 'Tecnico Saliente', items: '[{"id":"p1","texto":"paso","hecho":false}]' }];
+  }
   // El comentario del buzón lo escribió OTRA PERSONA; su usuario quedó guardado con otras mayúsculas
   if (/SELECT username, tipo FROM buzon_sugerencias WHERE id/.test(q)) return [{ username: 'Otra.Persona', tipo: 'SUGERENCIA' }];
   if (/FROM buzon_sugerencias/.test(q) && /^\s*SELECT/i.test(q)) return [];
@@ -227,6 +231,26 @@ setTimeout(async () => {
     });
     ok(propia.status === 200 && /cti_sesion=/.test(propia.headers.get('set-cookie') || ''), 'quien cambia su propia contraseña recibe una sesión nueva y no se queda fuera', propia.status);
 
+    // --- nadie se quita a sí mismo el acceso de administrador
+    let antesPropia = consultas.length;
+    [s, j] = await llamar('DELETE', '/api/usuarios/1', admin);
+    ok(s === 400 && /propia cuenta/.test(j.error) && !consultas.slice(antesPropia).some(c => /^DELETE FROM usuarios/.test(c.q)), 'un administrador no puede eliminar su propia cuenta', `${s} ${j && j.error}`);
+    const yoMismo = { nombre: 'ADMIN', paterno: 'PRUEBA', username: 'a', estatus: 'ACTIVO', nivel: 'ADMINISTRADOR' };
+    antesPropia = consultas.length;
+    [s] = await llamar('PUT', '/api/usuarios/1', admin, { ...yoMismo, nivel: 'CLIENTE' });
+    let [s2] = await llamar('PUT', '/api/usuarios/1', admin, { ...yoMismo, estatus: 'INACTIVO' });
+    ok(s === 400 && s2 === 400 && !consultas.slice(antesPropia).some(c => /^UPDATE usuarios/.test(c.q)), 'un administrador no puede quitarse el permiso ni darse de baja', `${s} ${s2}`);
+    [s] = await llamar('PUT', '/api/usuarios/1', admin, yoMismo);
+    [s2] = await llamar('DELETE', '/api/usuarios/4', admin);
+    ok(s === 200 && s2 === 200, 'sí puede editar sus datos y eliminar otras cuentas', `${s} ${s2}`);
+
+    // --- actividades: las asignadas con el usuario (dato anterior) o con el nombre son de la misma persona
+    [s] = await llamar('PUT', '/api/actividades/31/items/p1', tecnicoSaliente, { hecho: true });
+    [s2] = await llamar('PUT', '/api/actividades/32/items/p1', tecnicoSaliente, { hecho: true });
+    ok(s === 200 && s2 === 200, 'el técnico asignado marca los pasos aunque la actividad tenga guardado su usuario', `${s} ${s2}`);
+    [s] = await llamar('PUT', '/api/actividades/31/items/p1', admin, { hecho: true });
+    ok(s === 403, 'otro técnico no puede marcar pasos ajenos', s);
+
     // --- usuarios repetidos
     [s, j] = await llamar('POST', '/api/usuarios', admin, { nombre: 'Otra', paterno: ' persona', username: 'nuevo', password: 'x' });
     ok(s === 409 && /mismo|ese nombre/.test(j.error), 'no se da de alta a alguien con el mismo nombre y apellido', `${s} ${j && j.error}`);
@@ -341,6 +365,19 @@ setTimeout(async () => {
     [s] = await llamar('PUT', '/api/tickets/F3', admin, { creador: 'OTRA PERSONA' });
     await esperarAvisos(() => veces(sCliente, 'ticketActualizado', 'F3') && veces(sOtra, 'ticketActualizado', 'F3'));
     ok(s === 200 && veces(sCliente, 'ticketActualizado', 'F3') === 1 && veces(sOtra, 'ticketActualizado', 'F3') === 1 && veces(sAdmin, 'ticketActualizado', 'F3') === 1, 'socket: si soporte cambia el creador, se avisa a quien lo tenía, a quien lo recibe y a soporte (una vez)', detalle());
+
+    limpiar();
+    const antesDeTomar = consultas.length;
+    [s] = await llamar('PUT', '/api/tickets/F3', admin, { tecnico: 'ADMIN PRUEBA', estatus: 'En Proceso', tomar: true });
+    const alTomar = consultas.slice(antesDeTomar).find(c => /^UPDATE tickets SET/.test(c.q));
+    ok(s === 200 && alTomar && /TRIM\(tecnico\) IN/.test(alTomar.q) && alTomar.params[0].tomar === undefined, 'tomar un ticket libre: se guarda solo si sigue libre', `(${s}) ${alTomar && alTomar.q}`);
+    [s, j] = await llamar('PUT', '/api/tickets/F6', admin, { tecnico: 'ADMIN PRUEBA', estatus: 'En Proceso', tomar: true });
+    ok(s === 409 && /OTRO TECNICO/.test(j && j.error), 'tomar un ticket que ya tiene otro técnico: se rechaza y dice quién lo tiene', `(${s}) ${JSON.stringify(j)}`);
+    [s] = await llamar('PUT', '/api/tickets/F6', admin, { tecnico: 'ADMIN PRUEBA' });
+    ok(s === 200, 'reasignar desde «Gestionar» sigue permitido aunque tenga técnico', `(${s})`);
+    [s] = await llamar('PUT', '/api/tickets/F5', admin, { tecnico: 'ADMIN PRUEBA', estatus: 'En Proceso', tomar: true });
+    ok(s === 409, 'tomar un ticket cerrado: se rechaza', `(${s})`);
+    await esperar(200);
 
     limpiar();
     [s] = await llamar('POST', '/api/tickets/masivo', admin, { folios: ['F3'], estatus: 'En Proceso' });

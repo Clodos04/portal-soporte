@@ -881,6 +881,9 @@ app.put(['/api/tickets/:folio', '/tickets/:folio'], (req, res) => {
   delete ticketData.archivos;
   delete ticketData.yaGuardadoEnBD;
   delete ticketData.fecha_cierre; // la fecha de cierre la decide el servidor, nunca el cliente
+  // «Tomar ticket»: solo vale si nadie más lo tomó antes (dos técnicos pueden darle clic casi al mismo tiempo)
+  const tomar = ticketData.tomar === true;
+  delete ticketData.tomar;
   for (let key in ticketData) {
     if (typeof ticketData[key] === 'object' && ticketData[key] !== null) {
       ticketData[key] = JSON.stringify(ticketData[key]);
@@ -893,6 +896,14 @@ app.put(['/api/tickets/:folio', '/tickets/:folio'], (req, res) => {
   db.query('SELECT * FROM tickets WHERE folio = ? LIMIT 1', [req.params.folio], (errPrev, prev) => {
     const anterior = (!errPrev && prev && prev.length > 0) ? prev[0] : null;
 
+    if (tomar && anterior) {
+      const duenio = claveNombre(anterior.tecnico);
+      if (String(anterior.estatus || '').toLowerCase().includes('cerrado')) return res.status(409).json({ error: `El ticket #${req.params.folio} ya está cerrado.` });
+      if (duenio && duenio !== 'sin asignar' && duenio !== claveNombre(ticketData.tecnico)) {
+        return res.status(409).json({ error: `El ticket #${req.params.folio} ya lo tomó ${String(anterior.tecnico).trim()}.` });
+      }
+    }
+
     // El SLA se mide hasta el momento del cierre. Solo se fija al pasar a Cerrado y se limpia al reabrir;
     // editar un ticket ya cerrado (notas, técnico…) no mueve esa fecha.
     if (ticketData.estatus !== undefined) {
@@ -903,8 +914,10 @@ app.put(['/api/tickets/:folio', '/tickets/:folio'], (req, res) => {
       else if (!anterior.fecha_cierre) ticketData.fecha_cierre = anterior.updated_at; // ticket cerrado antes de existir esta columna
     }
 
-    db.query('UPDATE tickets SET ? WHERE folio = ?', [filtrarColumnas('tickets', ticketData), req.params.folio], (err, result) => {
+    const libre = tomar ? " AND (tecnico IS NULL OR TRIM(tecnico) IN ('', 'Sin Asignar') OR tecnico = ?)" : '';
+    db.query(`UPDATE tickets SET ? WHERE folio = ?${libre}`, [filtrarColumnas('tickets', ticketData), req.params.folio, ...(tomar ? [ticketData.tecnico] : [])], (err, result) => {
       if (err) return errorServidor(res, err);
+      if (tomar && anterior && result.affectedRows === 0) return res.status(409).json({ error: `Otro técnico acaba de tomar el ticket #${req.params.folio}.` });
       if (result.affectedRows === 0) return res.status(404).json({ error: 'No se encontró el ticket.' });
 
       if (anterior) {
@@ -1354,6 +1367,10 @@ app.put(['/api/usuarios/:id', '/usuarios/:id'], (req, res) => {
   const { id } = req.params;
   const { nombre, paterno, materno, campana, username, estatus, nivel, gruposAsignados, password } = req.body;
   if (!username || !String(username).trim()) return res.status(400).json({ error: 'El usuario no puede quedar vacío.' });
+  // Nadie se quita a sí mismo el acceso: si es el único administrador, el portal quedaría sin quien lo administre
+  if (Number(id) === Number(req.sesion.id) && (!String(nivel || '').toUpperCase().includes('ADMIN') || String(estatus || 'ACTIVO').toUpperCase() !== 'ACTIVO')) {
+    return res.status(400).json({ error: 'No puedes darte de baja ni quitarte el permiso de administrador. Pídeselo a otro administrador.' });
+  }
   const gruposStr = Array.isArray(gruposAsignados) ? JSON.stringify(gruposAsignados) : (gruposAsignados || '[]');
   // La contraseña solo se cambia si se envía una nueva (en blanco = conservar la actual)
   const cambiarPass = typeof password === 'string' && password.trim() !== '';
@@ -1379,6 +1396,7 @@ app.put(['/api/usuarios/:id', '/usuarios/:id'], (req, res) => {
 
 app.delete(['/api/usuarios/:id', '/usuarios/:id'], (req, res) => {
   const { id } = req.params;
+  if (Number(id) === Number(req.sesion.id)) return res.status(400).json({ error: 'No puedes eliminar tu propia cuenta. Pídeselo a otro administrador.' });
   db.query('DELETE FROM usuarios WHERE id = ?', [id], (err, result) => {
     if (err) return errorServidor(res, err);
     if (result.affectedRows === 0) return res.status(404).json({ error: 'No se encontró el usuario.' });
@@ -1752,7 +1770,9 @@ app.put(['/api/actividades/:id/items/:itemId', '/actividades/:id/items/:itemId']
     if (err || filas.length === 0) return res.status(404).json({ error: 'Actividad no encontrada.' });
     const a = filaActividad(filas[0]);
     const yo = nombreActor(req);
-    if (a.asignado_a !== yo && a.creado_por !== yo) return res.status(403).json({ error: 'Solo el técnico asignado puede marcar los pasos.' });
+    // Hay actividades guardadas con el usuario («ana») en lugar del nombre («ANA LOPEZ»): las dos formas son la misma persona
+    const esMia = [yo, req.sesion.username].some(n => claveNombre(n) && claveNombre(n) === claveNombre(a.asignado_a));
+    if (!esMia && a.creado_por !== yo) return res.status(403).json({ error: 'Solo el técnico asignado puede marcar los pasos.' });
     const paso = a.items.find(i => String(i.id) === String(req.params.itemId));
     if (!paso) return res.status(404).json({ error: 'Paso no encontrado.' });
     paso.hecho = !!req.body.hecho;
