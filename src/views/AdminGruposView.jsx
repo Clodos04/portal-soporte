@@ -1,55 +1,61 @@
 import React, { useState } from 'react';
+import { Plus, Trash2, Users } from 'lucide-react';
+import { nombrePresentable, normalizarTexto, textoDeCatalogo } from '../utils/texto';
+import { BOTON_PRIMARIO, BOTON_ICONO_PELIGRO, CAMPO } from '../utils/estilos';
+import { esTicketCerrado } from '../utils/sla';
 import { useAvisos } from '../components/Avisos';
+import Encabezado from '../components/Encabezado';
+import { EstadoVacio } from '../components/Estados';
 
-function AdminGruposView({ grupos, onAgregarGrupo, onEliminarGrupo }) {
-  const { confirmar } = useAvisos();
-  const [nuevoGrupo, setNuevoGrupo] = useState('');
+// `onAgregarGrupo` y `onEliminarGrupo` devuelven true si el servidor guardó el cambio.
+function AdminGruposView({ grupos = [], usuariosPorGrupo = {}, tickets = [], onAgregarGrupo, onEliminarGrupo }) {
+  const { avisar, confirmar } = useAvisos();
+  const [nombre, setNombre] = useState('');
+  const [guardando, setGuardando] = useState(false);
 
-  const handleAdd = (e) => {
+  const agregar = async (e) => {
     e.preventDefault();
-    if (!nuevoGrupo.trim()) return;
-    onAgregarGrupo(nuevoGrupo.toUpperCase());
-    setNuevoGrupo('');
+    const nuevo = nombre.trim().toUpperCase();
+    if (!nuevo || guardando) return;
+    if (grupos.some(g => normalizarTexto(g) === normalizarTexto(nuevo))) { avisar('Ese grupo ya existe.', 'info'); return; }
+    setGuardando(true);
+    if (await onAgregarGrupo(nuevo)) setNombre('');
+    setGuardando(false);
+  };
+
+  const eliminar = async (g, abiertos) => {
+    const pendientes = abiertos > 0 ? ` Tiene ${abiertos === 1 ? '1 ticket sin cerrar' : `${abiertos} tickets sin cerrar`}: asígnalos antes a otro grupo.` : '';
+    if (await confirmar(`¿Eliminar el grupo ${textoDeCatalogo(g)}? Los técnicos asignados lo perderán.${pendientes}`, { textoConfirmar: 'Eliminar' })) onEliminarGrupo(g);
   };
 
   return (
-    <div className="animate-fade-in max-w-4xl mx-auto space-y-6">
-      <h1 className="text-2xl font-semibold text-white tracking-tight">Administración de Grupos</h1>
-      
-      <form onSubmit={handleAdd} className="bg-slate-800 p-6 rounded-xl border border-slate-700 flex flex-col sm:flex-row gap-4">
-        <input aria-label="Nombre del nuevo grupo" 
-          type="text" 
-          value={nuevoGrupo} 
-          onChange={(e) => setNuevoGrupo(e.target.value)} 
-          placeholder="Nombre del nuevo grupo…" 
-          className="flex-grow min-w-0 px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white outline-none focus:ring-2 focus:ring-indigo-500"
-        />
-        <button type="submit" className="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-2.5 rounded-lg font-bold transition-colors">
-          + Agregar Grupo
-        </button>
+    <div className="animate-fade-in max-w-4xl mx-auto space-y-5 text-slate-200">
+      <Encabezado titulo="Grupos" descripcion="Los equipos a los que se asignan los tickets. Quién está en cada uno se elige en Usuarios." />
+
+      <form onSubmit={agregar} className="flex flex-col sm:flex-row gap-2">
+        <input type="text" aria-label="Nombre del nuevo grupo" placeholder="Nombre del nuevo grupo…" autoComplete="off" value={nombre} onChange={(e) => setNombre(e.target.value)} className={`${CAMPO} !bg-slate-800`} />
+        <button type="submit" disabled={!nombre.trim() || guardando} className={BOTON_PRIMARIO}><Plus size={16} strokeWidth={2} aria-hidden="true" /> Agregar grupo</button>
       </form>
 
-      <div className="bg-slate-800 rounded-xl border border-slate-700 overflow-x-auto shadow-lg">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-slate-700 text-slate-300 text-xs">
-            <tr>
-              <th className="px-6 py-4">Nombre del Grupo</th>
-              <th className="px-6 py-4 text-center">Acciones</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-700 text-slate-300">
-            {grupos.map((g, idx) => (
-              <tr key={idx} className="hover:bg-slate-700/50 transition-colors">
-                <td className="px-6 py-4 font-bold text-white">{g}</td>
-                <td className="px-6 py-4 text-center">
-                  <button onClick={async () => { if (await confirmar(`¿Eliminar el grupo ${g}? Los usuarios asignados lo perderán.`)) onEliminarGrupo(g); }} className="text-red-400 hover:text-white bg-slate-900 hover:bg-red-600 px-3 py-1 rounded transition-colors">
-                    Eliminar
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="bg-slate-800 rounded-2xl border border-slate-700">
+        {grupos.length === 0 ? <EstadoVacio icono={Users} titulo="Todavía no hay grupos" descripcion="Agrega el primero para poder asignarle tickets." /> : (
+          <ul className="divide-y divide-slate-700">
+            {grupos.map(g => {
+              const tecnicos = usuariosPorGrupo[g] || [];
+              const abiertos = tickets.filter(t => normalizarTexto(t.grupo) === normalizarTexto(g) && !esTicketCerrado(t)).length;
+              return (
+                <li key={g} className="flex items-center gap-4 pl-5 pr-3 py-3.5">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-white">{textoDeCatalogo(g)}</p>
+                    <p className="text-xs text-slate-400 mt-0.5">{tecnicos.length > 0 ? tecnicos.map(nombrePresentable).join(', ') : 'Sin técnicos asignados'}</p>
+                  </div>
+                  <span className="text-xs text-slate-400 tabular-nums whitespace-nowrap">{abiertos} sin cerrar</span>
+                  <button type="button" onClick={() => eliminar(g, abiertos)} title="Eliminar" aria-label={`Eliminar el grupo ${textoDeCatalogo(g)}`} className={BOTON_ICONO_PELIGRO}><Trash2 size={16} strokeWidth={1.75} /></button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
     </div>
   );

@@ -10,12 +10,15 @@ const ESTILOS = {
   otro:    { clase: 'bg-indigo-500/10 text-indigo-300 border-indigo-500/25', punto: 'bg-indigo-400' }
 };
 
+const TEXTOS = { abierto: 'Abierto', proceso: 'En proceso', cerrado: 'Cerrado' };
+
 export default function EtiquetaEstatus({ estatus }) {
-  const estilo = ESTILOS[tipoEstatus(estatus)];
+  const tipo = tipoEstatus(estatus);
+  const estilo = ESTILOS[tipo];
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border ${estilo.clase}`}>
+    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap border ${estilo.clase}`}>
       <span className={`w-1.5 h-1.5 rounded-full ${estilo.punto}`} />
-      {estatus || 'Sin estatus'}
+      {TEXTOS[tipo] || estatus || 'Sin estado'}
     </span>
   );
 }

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { createPortal } from 'react-dom';
-import { X, FileSpreadsheet, FileText } from 'lucide-react';
+import { FileSearch, FileSpreadsheet, FileText } from 'lucide-react';
 import { useAvisos } from '../components/Avisos';
 import { exportarCSV, imprimirComoPDF } from '../utils/exportar';
 import AvisoHistorial from '../components/AvisoHistorial';
@@ -9,10 +8,16 @@ import ListaBarras from '../components/ListaBarras';
 import ZonaSegura from '../components/ZonaSegura';
 import CalendarioSemanas from '../components/analitica/CalendarioSemanas';
 import SupervisorPanel from './SupervisorPanel';
-import EscCierra from '../components/EscCierra';
+import Encabezado from '../components/Encabezado';
+import Ventana from '../components/Ventana';
+import { EstadoVacio } from '../components/Estados';
+import EtiquetaEstatus from '../components/EtiquetaEstatus';
 import { parsearFechaLocal, calcularSLA, esTicketCerrado, META_SLA, semaforoCumplimiento, ESTILOS_SEMAFORO } from '../utils/sla';
 import { claveFecha } from '../utils/metricas';
-import { normalizarTexto, nombrePresentable } from '../utils/texto';
+import { normalizarTexto, nombrePresentable, textoDeCatalogo } from '../utils/texto';
+import { fechaDeTicket } from '../utils/fechas';
+import { resumenEncuestas } from '../utils/encuestas';
+import { BOTON_PRIMARIO, BOTON_SECUNDARIO, CAMPO, ETIQUETA } from '../utils/estilos';
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 const PERIODOS = [
@@ -30,7 +35,7 @@ const aFecha = (texto, fin = false) => {
   const [y, m, d] = texto.split('-').map(Number);
   return fin ? new Date(y, m - 1, d, 23, 59, 59, 999) : new Date(y, m - 1, d);
 };
-const textoCorto = (f) => f.toLocaleDateString('es-MX', { day: '2-digit', month: 'short' }).replace('.', '');
+const textoCorto = (f) => f.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }).replace('.', '');
 // Fechas completas para el PDF: "1–17 de diciembre de 2026" (el mes y el año no se repiten)
 const FECHA_LARGA = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric' });
 const rangoLargo = (d, h) => {
@@ -107,7 +112,7 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
   const filtrosImpresion = [
     { etiqueta: 'Periodo', valor: !fechasPeriodo ? 'Todo el historial cargado' : NOMBRE_PERIODO[periodo] ? `${NOMBRE_PERIODO[periodo]}, ${fechasPeriodo}` : fechasPeriodo },
     { etiqueta: 'Campaña', valor: filtroCampana === 'Todas' ? 'Todas las campañas' : filtroCampana },
-    { etiqueta: 'Estatus', valor: filtroEstatus === 'Todos' ? 'Todos los estatus' : filtroEstatus }
+    { etiqueta: 'Estado', valor: filtroEstatus === 'Todos' ? 'Todos los estados' : filtroEstatus === 'En Proceso' ? 'En proceso' : filtroEstatus }
   ];
   const notaImpresion = [
     fechasPeriodo && 'Las cifras cuentan los tickets creados en el periodo.',
@@ -178,9 +183,7 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
     const f = parsearFechaLocal(e.fecha_respuesta || e.fecha);
     return f && (!desde || f >= desde) && (!hasta || f <= hasta);
   });
-  const promedioSatisfaccion = encuestasPeriodo.length > 0
-    ? (encuestasPeriodo.reduce((acc, e) => acc + (Number(e.calificacion) || Number(e.promedio) || 0), 0) / encuestasPeriodo.length).toFixed(1)
-    : null;
+  const { promedio: promedioSatisfaccion } = resumenEncuestas(encuestasPeriodo);
 
   // Cumplimiento de SLA de los tickets cerrados del periodo (misma meta y colores que Inicio)
   const cerradosPeriodo = ticketsFiltrados.filter(esTicketCerrado);
@@ -191,17 +194,12 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
   // Nodo activo a consultar (prioriza el input de texto libre si se escribió algo, de lo contrario usa el select)
   const nodoActivo = (busquedaNodoTexto.trim() !== '' ? busquedaNodoTexto.trim() : nodoSeleccionadoHistorial);
 
-  // Historial de 3 meses para el nodo activo
-  const ahora = new Date();
-  const haceTresMeses = new Date();
-  haceTresMeses.setMonth(ahora.getMonth() - 3);
+  // Historial de 90 días del equipo consultado
+  const haceNoventaDias = new Date(Date.now() - 90 * DIA_MS);
+  const enNoventaDias = (t) => { const f = parsearFechaLocal(t.created_at || t.fecha); return !!f && f >= haceNoventaDias; };
 
   const historialNodoReporte = nodoActivo
-    ? tickets.filter(t => {
-        if (!t.equipo || t.equipo.toUpperCase() !== nodoActivo.toUpperCase()) return false;
-        const fechaT = new Date(t.created_at || t.fecha);
-        return fechaT >= haceTresMeses;
-      })
+    ? tickets.filter(t => normalizarTexto(t.equipo) === normalizarTexto(nodoActivo) && enNoventaDias(t))
     : [];
 
   // Mapa de calor: cuántos reportes tuvo cada nodo en los últimos 90 días
@@ -210,8 +208,7 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
     ticketsSinPeriodo.reduce((acc, t) => {
       const nodo = (t.equipo || '').trim();
       if (!nodo || nodo === 'Ninguno') return acc;
-      const fechaT = new Date(t.created_at || t.fecha);
-      if (isNaN(fechaT.getTime()) || fechaT < haceTresMeses) return acc;
+      if (!enNoventaDias(t)) return acc;
       acc[nodo] = (acc[nodo] || 0) + 1;
       return acc;
     }, {})
@@ -275,171 +272,129 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
   };
 
   const botonPDF = (
-    <button
-      type="button"
-      onClick={exportarPDF}
-      title="Abre la ventana de impresión: en «Destino» elige «Guardar como PDF»"
-      className="bg-slate-900 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-sm px-4 py-2 rounded-lg transition-colors flex items-center gap-2 cursor-pointer"
-    >
-      <FileText size={16} strokeWidth={1.75} aria-hidden="true" />
-      Exportar PDF
+    <button type="button" onClick={exportarPDF} title="Abre la ventana de impresión: en «Destino» elige «Guardar como PDF»" className={BOTON_SECUNDARIO}>
+      <FileText size={16} strokeWidth={1.75} aria-hidden="true" /> PDF
     </button>
   );
+  const abrirExportacion = () => {
+    // La exportación arranca con las fechas del periodo elegido (se pueden cambiar en la ventana)
+    setExpDesde(desde ? claveFecha(desde) : '');
+    setExpHasta(hasta ? claveFecha(hasta) : '');
+    setExportAbierto(true);
+  };
 
   return (
     <div className="zona-impresion space-y-6 animate-fade-in">
       {historial?.parcial && (
         <div className="print:hidden"><AvisoHistorial historial={historial} /></div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label="Sección de reportes">
-          {[{ clave: 'resumen', texto: 'Resumen' }, { clave: 'satisfaccion', texto: 'Satisfacción y encuestas' }].map(o => (
-            <button
-              key={o.clave}
-              onClick={() => setPestana(o.clave)}
-              aria-pressed={pestana === o.clave}
-              className={`px-4 py-2 rounded-md text-sm font-medium transition-colors cursor-pointer ${pestana === o.clave ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-100'}`}
-            >
-              {o.texto}
-            </button>
-          ))}
-        </div>
-        {/* En «Resumen» el botón está junto a «Exportar Excel» */}
-        {pestana === 'satisfaccion' && botonPDF}
+      <div className="print:hidden">
+        <Encabezado titulo="Reportes" descripcion="Cuántas solicitudes llegan, de qué son, quién las atiende y qué opinan las personas.">
+          {pestana === 'resumen' && esAdmin && onIrACentinela && <button type="button" onClick={onIrACentinela} className={BOTON_SECUNDARIO}>Piezas por reemplazar</button>}
+          {botonPDF}
+          {pestana === 'resumen' && <button type="button" onClick={abrirExportacion} className={BOTON_PRIMARIO}><FileSpreadsheet size={16} strokeWidth={1.75} aria-hidden="true" /> Exportar a Excel</button>}
+        </Encabezado>
+      </div>
+      <div className="flex rounded-lg border border-slate-700 bg-slate-900 p-0.5 sm:inline-flex print:hidden" role="group" aria-label="Sección de reportes">
+        {[{ clave: 'resumen', texto: 'Resumen' }, { clave: 'satisfaccion', texto: 'Satisfacción' }].map(o => (
+          <button
+            key={o.clave}
+            type="button"
+            onClick={() => setPestana(o.clave)}
+            aria-pressed={pestana === o.clave}
+            className={`flex-1 px-4 py-2 rounded-md text-sm font-medium transition-colors cursor-pointer ${pestana === o.clave ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-100'}`}
+          >
+            {o.texto}
+          </button>
+        ))}
       </div>
 
       {pestana === 'satisfaccion' ? (
-        <SupervisorPanel user={user} embebido />
+        <SupervisorPanel />
       ) : (
       <>
       <EncabezadoImpresion seccion="Resumen" filtros={filtrosImpresion} nota={notaImpresion} nombreArchivo="reporte_resumen" />
 
-      {/* ENCABEZADO Y FILTROS (al imprimir los reemplaza el encabezado del PDF) */}
-      <div className="bg-slate-800 border border-slate-700 p-6 rounded-xl shadow-lg flex flex-col md:flex-row justify-between items-center gap-4 print:hidden">
-        <div>
-          <h2 className="text-2xl font-bold text-white flex items-center gap-2">
-            Reportes y analíticas
-          </h2>
-          <p className="text-slate-400 text-sm mt-1">
-            Métricas de rendimiento, productividad de técnicos, tiempos, categorías e historial de nodos.
-          </p>
-        </div>
-
+      {/* PERIODO Y FILTROS (al imprimir los reemplaza el encabezado del PDF) */}
+      <div className="space-y-2.5 print:hidden">
         <div className="flex flex-wrap items-center gap-3">
-          {esAdmin && onIrACentinela && (
-            <button 
-              onClick={onIrACentinela}
-              className="bg-slate-900 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-sm px-4 py-2 rounded-lg transition-colors flex items-center gap-2 cursor-pointer"
-            >
-              Panel Centinela
-            </button>
-          )}
-
-          <select aria-label="Filtrar por campaña" 
-            value={filtroCampana} 
-            onChange={(e) => setFiltroCampana(e.target.value)}
-            className="bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500"
-          >
-            <option value="Todas">Todas las Campañas</option>
-            {campanas.map((c, idx) => (
-              <option key={idx} value={c.nombre || c}>{c.nombre || c}</option>
+          <div className="flex w-full sm:w-auto rounded-lg border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label="Periodo del reporte">
+            {PERIODOS.map(o => (
+              <button
+                key={o.clave}
+                type="button"
+                onClick={() => setPeriodo(o.clave)}
+                aria-pressed={periodo === o.clave}
+                className={`flex-1 px-2 sm:px-3.5 py-2 rounded-md text-xs sm:text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${periodo === o.clave ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-100'}`}
+              >
+                {o.texto}
+              </button>
             ))}
-          </select>
-
-          <select aria-label="Filtrar por estatus" 
-            value={filtroEstatus} 
-            onChange={(e) => setFiltroEstatus(e.target.value)}
-            className="bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500"
-          >
-            <option value="Todos">Todos los Estatus</option>
-            <option value="Abierto">Abierto</option>
-            <option value="En Proceso">En Proceso</option>
-            <option value="Cerrado">Cerrado</option>
-          </select>
-
-          <button 
-            onClick={() => {
-              // La exportación arranca con las fechas del periodo elegido (se pueden cambiar en la ventana)
-              setExpDesde(desde ? claveFecha(desde) : '');
-              setExpHasta(hasta ? claveFecha(hasta) : '');
-              setExportAbierto(true);
-            }}
-            className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-sm px-4 py-2 rounded-lg transition shadow flex items-center gap-2 cursor-pointer"
-          >
-            <FileSpreadsheet size={16} strokeWidth={1.75} aria-hidden="true" />
-            Exportar Excel
-          </button>
-          {botonPDF}
-        </div>
-      </div>
-
-      {/* PERIODO DEL REPORTE */}
-      <div className="flex flex-wrap items-center gap-3 print:hidden">
-        <div className="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label="Periodo del reporte">
-          {PERIODOS.map(o => (
-            <button
-              key={o.clave}
-              onClick={() => setPeriodo(o.clave)}
-              aria-pressed={periodo === o.clave}
-              className={`px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${periodo === o.clave ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-100'}`}
-            >
-              {o.texto}
-            </button>
-          ))}
-        </div>
-        {periodo === 'rango' && (
-          <div className="flex items-center gap-2 text-sm text-slate-400">
-            <input aria-label="Desde" type="date" value={rangoDesde} max={rangoHasta || undefined} onChange={(e) => setRangoDesde(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500" />
-            a
-            <input aria-label="Hasta" type="date" value={rangoHasta} min={rangoDesde || undefined} onChange={(e) => setRangoHasta(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500" />
           </div>
-        )}
-        <span className="text-xs text-slate-400">
-          {etiquetaPeriodo} · tickets creados en ese periodo
-          {periodo !== 'todo' && historial && historial.parcial && ` · solo hay ${historial.dias} días de historial cargados`}
-        </span>
+          {periodo === 'rango' && (
+            <div className="flex items-center gap-2 text-sm text-slate-400">
+              <input aria-label="Desde" type="date" value={rangoDesde} max={rangoHasta || undefined} onChange={(e) => setRangoDesde(e.target.value)} className={`${CAMPO} !w-auto`} />
+              a
+              <input aria-label="Hasta" type="date" value={rangoHasta} min={rangoDesde || undefined} onChange={(e) => setRangoHasta(e.target.value)} className={`${CAMPO} !w-auto`} />
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:flex sm:ml-auto">
+            <select aria-label="Filtrar por campaña" value={filtroCampana} onChange={(e) => setFiltroCampana(e.target.value)} className={`${CAMPO} sm:!w-auto sm:max-w-56`}>
+              <option value="Todas">Todas las campañas</option>
+              {campanas.map(c => c.nombre || c).map(nombre => <option key={nombre} value={nombre}>{nombre}</option>)}
+            </select>
+            <select aria-label="Filtrar por estado" value={filtroEstatus} onChange={(e) => setFiltroEstatus(e.target.value)} className={`${CAMPO} sm:!w-auto`}>
+              <option value="Todos">Todos los estados</option>
+              <option value="Abierto">Abierto</option>
+              <option value="En Proceso">En proceso</option>
+              <option value="Cerrado">Cerrado</option>
+            </select>
+          </div>
+        </div>
+        <p className="text-xs text-slate-400">
+          {etiquetaPeriodo}. Cuenta las solicitudes creadas en ese periodo.
+          {periodo !== 'todo' && historial && historial.parcial && ` Hay ${historial.dias} días de historial cargados.`}
+        </p>
       </div>
 
       {/* TARJETAS DE MÉTRICAS PRINCIPALES */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 print:grid-cols-6 print:*:break-inside-avoid gap-4">
-        <div className="bg-slate-800 border border-slate-700 p-5 rounded-xl shadow">
-          <p className="text-slate-400 text-xs font-medium">Tickets creados</p>
-          <p className="text-3xl font-semibold text-white mt-2">{totalTickets}</p>
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 print:grid-cols-6 print:*:break-inside-avoid gap-4">
+        <div className="bg-slate-800 border border-slate-700 p-4 sm:p-5 rounded-2xl">
+          <p className="text-slate-400 text-xs font-medium">Creadas</p>
+          <p className="text-3xl font-semibold text-white mt-2 tabular-nums">{totalTickets}</p>
           {totalAnterior > 0 && totalTickets === 0 && <p className="text-xs text-slate-400 mt-1">{totalAnterior} en el periodo anterior</p>}
           {variacionTotal !== null && totalTickets > 0 && (
             <p className="text-xs text-slate-400 mt-1">{variacionTotal > 0 ? '+' : ''}{variacionTotal}% vs. periodo anterior ({totalAnterior})</p>
           )}
         </div>
-        <div className="bg-slate-800 border border-slate-700 p-5 rounded-xl shadow">
-          <p className="text-slate-400 text-xs font-medium flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />Abiertos</p>
-          <p className="text-3xl font-semibold text-white mt-2">{abiertos}</p>
+        <div className="bg-slate-800 border border-slate-700 p-4 sm:p-5 rounded-2xl">
+          <p className="text-slate-400 text-xs font-medium flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-emerald-400" aria-hidden="true" />Abiertas</p>
+          <p className="text-3xl font-semibold text-white mt-2 tabular-nums">{abiertos}</p>
         </div>
-        <div className="bg-slate-800 border border-slate-700 p-5 rounded-xl shadow">
-          <p className="text-slate-400 text-xs font-medium flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-amber-400" aria-hidden="true" />En Proceso</p>
-          <p className="text-3xl font-semibold text-white mt-2">{enProceso}</p>
+        <div className="bg-slate-800 border border-slate-700 p-4 sm:p-5 rounded-2xl">
+          <p className="text-slate-400 text-xs font-medium flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-amber-400" aria-hidden="true" />En proceso</p>
+          <p className="text-3xl font-semibold text-white mt-2 tabular-nums">{enProceso}</p>
         </div>
-        <div className="bg-slate-800 border border-slate-700 p-5 rounded-xl shadow">
-          <p className="text-slate-400 text-xs font-medium flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-slate-500" aria-hidden="true" />Cerrados</p>
-          <p className="text-3xl font-semibold text-white mt-2">{cerrados}</p>
+        <div className="bg-slate-800 border border-slate-700 p-4 sm:p-5 rounded-2xl">
+          <p className="text-slate-400 text-xs font-medium flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-slate-500" aria-hidden="true" />Cerradas</p>
+          <p className="text-3xl font-semibold text-white mt-2 tabular-nums">{cerrados}</p>
         </div>
-        <div className="bg-slate-800 border border-slate-700 p-5 rounded-xl shadow">
+        <div className="bg-slate-800 border border-slate-700 p-4 sm:p-5 rounded-2xl">
           <p className="text-slate-400 text-xs font-medium">Cumplimiento de SLA</p>
-          <p className="text-3xl font-semibold text-white mt-2">{cumplimientoSla === null ? '—' : `${cumplimientoSla}%`}</p>
+          <p className="text-3xl font-semibold text-white mt-2 tabular-nums">{cumplimientoSla === null ? '—' : `${cumplimientoSla}%`}</p>
           <p className="text-xs text-slate-400 mt-1">Meta {META_SLA}% · <span className={cumplimientoSla === null ? '' : estiloSla.texto}>{estiloSla.leyenda}</span></p>
         </div>
-        <div className="bg-slate-800 border border-slate-700 p-5 rounded-xl shadow">
+        <div className="bg-slate-800 border border-slate-700 p-4 sm:p-5 rounded-2xl">
           <p className="text-slate-400 text-xs font-medium">Satisfacción promedio</p>
-          <p className="text-3xl font-semibold text-white mt-2">{promedioSatisfaccion ?? '—'} </p>
+          <p className="text-3xl font-semibold text-white mt-2 tabular-nums">{promedioSatisfaccion === null ? '—' : promedioSatisfaccion.toFixed(1)}{promedioSatisfaccion !== null && <span className="text-sm font-normal text-slate-400"> de 5</span>}</p>
           <p className="text-xs text-slate-400 mt-1">{encuestasPeriodo.length} {encuestasPeriodo.length === 1 ? 'encuesta' : 'encuestas'} en el periodo</p>
         </div>
       </div>
 
       {/* ANALÍTICAS DETALLADAS (al imprimir, las listas salen completas: ver index.css) */}
       {totalTickets === 0 ? (
-        <div className="bg-slate-800 border border-slate-700 rounded-xl px-5 py-8 text-center">
-          <p className="text-sm font-medium text-slate-200">Sin tickets con este periodo y estos filtros</p>
+        <div className="bg-slate-800 border border-slate-700 rounded-2xl px-5 py-8 text-center">
+          <p className="text-sm font-medium text-slate-200">No hay solicitudes con este periodo y estos filtros</p>
           {periodo !== 'todo' && ticketsSinPeriodo.length > 0 && (
             <button type="button" onClick={() => setPeriodo('todo')} className="mt-4 px-4 py-2 rounded-lg text-sm font-medium border border-slate-700 text-slate-200 hover:bg-slate-700 transition-colors cursor-pointer print:hidden">
               Ver todo el historial cargado ({ticketsSinPeriodo.length})
@@ -448,9 +403,9 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 print:grid-cols-3 print:*:break-inside-avoid gap-4">
-          <ListaBarras titulo="Tickets por técnico" datos={Object.values(productividadTecnicos)} total={totalTickets} formatearNombre={nombrePresentable} />
-          <ListaBarras titulo="Tickets por categoría" datos={Object.values(porCategoria)} total={totalTickets} />
-          <ListaBarras titulo="Tickets por campaña" datos={Object.values(porCampana)} total={totalTickets} />
+          <ListaBarras titulo="Por técnico" datos={Object.values(productividadTecnicos)} total={totalTickets} formatearNombre={nombrePresentable} />
+          <ListaBarras titulo="Por categoría" datos={Object.values(porCategoria)} total={totalTickets} formatearNombre={textoDeCatalogo} />
+          <ListaBarras titulo="Por campaña" datos={Object.values(porCampana)} total={totalTickets} />
         </div>
       )}
 
@@ -459,14 +414,13 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
       </ZonaSegura>
 
       {/* SECCIÓN ADICIONAL: CONSULTA DE HISTORIAL DE NODOS (SELECT NATIVO) */}
-      <div className="bg-slate-800 border border-slate-700 p-5 sm:p-6 rounded-xl shadow-lg space-y-4 print:break-inside-avoid">
+      <div className="bg-slate-800 border border-slate-700 p-5 sm:p-6 rounded-2xl space-y-4 print:break-inside-avoid">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div>
-            <h3 className="text-lg font-semibold text-white">Mapa de calor de nodos</h3>
+            <h2 className="text-base font-semibold text-white tracking-tight">Equipos con más reportes</h2>
             <p className="text-slate-400 text-sm mt-1">
-              Reportes por nodo en los últimos 90 días. Con {UMBRAL_REQUISICION} o más reportes se recomienda requisición de compra.
-              <span className="print:hidden"> Haz clic en un nodo para ver su expediente.</span>
-              <span className="hidden print:inline"> Los nodos con borde rojo ya llegaron a ese número.</span>
+              Últimos 90 días. Con {UMBRAL_REQUISICION} o más (borde rojo) conviene revisar si hay que reemplazar algo.
+              <span className="print:hidden"> Elige un equipo para ver su historial.</span>
             </p>
           </div>
           {/* celda-calor + --intensidad: al imprimir, index.css aclara un poco el lavanda para que el número se lea en papel */}
@@ -480,7 +434,7 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
         </div>
 
         {reportesPorNodo.length === 0 ? (
-          <p className="text-slate-500 text-sm py-6 text-center">No hay reportes de nodos en los últimos 90 días con los filtros actuales.</p>
+          <p className="text-slate-500 text-sm py-6 text-center">Ningún equipo tiene reportes en los últimos 90 días con estos filtros.</p>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 print:grid-cols-8 gap-2">
             {reportesPorNodo.slice(0, 48).map(([nodo, cantidad]) => {
@@ -489,8 +443,8 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
               return (
                 <button
                   key={nodo}
-                  onClick={() => { setNodoSeleccionadoHistorial(nodo); setBusquedaNodoTexto(''); }}
-                  title={`${nodo}: ${cantidad} reporte${cantidad === 1 ? '' : 's'}${requiereCompra ? ' · requiere requisición' : ''}`}
+                  onClick={() => { setNodoSeleccionadoHistorial(nodo); setBusquedaNodoTexto(''); document.getElementById('historial-equipo')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }}
+                  title={`${nodo}: ${cantidad} reporte${cantidad === 1 ? '' : 's'}${requiereCompra ? ', conviene revisarlo' : ''}`}
                   className={`celda-calor rounded-lg px-2.5 py-2 text-left border transition-colors cursor-pointer ${requiereCompra ? 'border-red-400/60 print:border-2 print:border-red-400' : 'border-transparent hover:border-slate-500'}`}
                   style={{ '--intensidad': intensidad, backgroundColor: `rgba(94, 106, 210, ${intensidad})` }}
                 >
@@ -502,149 +456,92 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
           </div>
         )}
         {reportesPorNodo.length > 48 && (
-          <p className="text-xs text-slate-500">Mostrando los 48 nodos con más reportes de {reportesPorNodo.length}.</p>
+          <p className="text-xs text-slate-500">Se muestran los 48 equipos con más reportes, de {reportesPorNodo.length}.</p>
         )}
       </div>
 
-      {/* En el PDF solo sale si hay un nodo consultado (sin él, solo quedarían los controles) */}
-      <div className={`bg-slate-800 border border-slate-700 p-6 rounded-xl shadow-lg space-y-4 ${nodoActivo ? '' : 'print:hidden'}`}>
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+      {/* En el PDF solo sale si hay un equipo consultado (sin él, solo quedarían los controles) */}
+      <div id="historial-equipo" className={`bg-slate-800 border border-slate-700 p-5 sm:p-6 rounded-2xl space-y-4 scroll-mt-20 ${nodoActivo ? '' : 'print:hidden'}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-lg font-bold text-white flex items-center gap-2">
-              Expediente e Historial de Nodos (Últimos 3 Meses)
-            </h3>
-            <p className="text-slate-400 text-xs mt-0.5 print:hidden">
-              Selecciona un nodo con reportes previos o escribe cualquier nombre de nodo para consultar sus incidencias en los últimos 90 días.
-            </p>
+            <h2 className="text-base font-semibold text-white tracking-tight">Historial de un equipo{nodoActivo && <>: <span className="font-mono">{nodoActivo.toUpperCase()}</span></>}</h2>
+            <p className="text-slate-400 text-sm mt-1">{nodoActivo ? `${historialNodoReporte.length === 1 ? '1 reporte' : `${historialNodoReporte.length} reportes`} en los últimos 90 días.` : 'Escribe el nombre del equipo o elígelo arriba.'}</p>
           </div>
-
-          <div className="flex items-center gap-2 w-full md:w-auto print:hidden">
-            <input aria-label="Escribir el nombre de un nodo" 
-              type="text"
-              placeholder="Escribe nodo (ej. B-02)…"
-              value={busquedaNodoTexto}
-              onChange={(e) => {
-                setBusquedaNodoTexto(e.target.value);
-                if (e.target.value) setNodoSeleccionadoHistorial('');
-              }}
-              className="bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-xl px-3 py-2 outline-none focus:border-indigo-500 font-mono w-full md:w-48"
+          <div className="w-full sm:w-60 print:hidden">
+            <input
+              aria-label="Nombre del equipo" type="search" list="equipos-con-reportes" placeholder="Por ejemplo, B-02" autoComplete="off"
+              value={busquedaNodoTexto || nodoSeleccionadoHistorial}
+              onChange={(e) => { setBusquedaNodoTexto(e.target.value); setNodoSeleccionadoHistorial(''); }}
+              className={`${CAMPO} font-mono`}
             />
-            <select aria-label="Seleccionar un nodo"
-              value={nodoSeleccionadoHistorial}
-              onChange={(e) => {
-                setNodoSeleccionadoHistorial(e.target.value);
-                if (e.target.value) setBusquedaNodoTexto('');
-              }}
-              className="bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-xl px-4 py-2 focus:outline-none focus:border-indigo-500 font-mono"
-            >
-              <option value="">-- Seleccionar Nodo --</option>
-              {listaNodosConReportes.map((nodo, idx) => (
-                <option key={idx} value={nodo}>{nodo}</option>
-              ))}
-            </select>
+            <datalist id="equipos-con-reportes">{listaNodosConReportes.map(nodo => <option key={nodo} value={nodo} />)}</datalist>
           </div>
         </div>
 
-        {nodoActivo && (
-          <div className="bg-slate-900/80 border border-slate-700/80 p-5 rounded-2xl space-y-3 mt-4 animate-fade-in">
-            <h4 className="text-sm font-medium text-indigo-400">
-              Resultados para el nodo: <span className="text-white font-mono">{nodoActivo}</span> ({historialNodoReporte.length} incidencias en 3 meses)
-            </h4>
-
-            {historialNodoReporte.length === 0 ? (
-              <div className="text-center py-8 border border-dashed border-slate-700 rounded-xl bg-slate-900/40">
-                <p className="text-slate-400 text-sm font-medium">No hay registros previos para este nodo en los últimos 3 meses.</p>
-              </div>
-            ) : (
-              <div className="space-y-3 max-h-80 overflow-y-auto pr-2 print:*:break-inside-avoid">
-                {historialNodoReporte.map((t, idx) => (
-                  <div key={idx} className="bg-slate-800 p-4 rounded-xl border border-slate-700 space-y-1">
-                    <div className="flex justify-between text-xs font-bold text-indigo-300 font-mono">
-                      <span>Folio #{t.folio}</span>
-                      <span className="text-slate-400">{t.fecha || t.created_at}</span>
-                    </div>
-                    <p className="font-bold text-white text-sm">{t.asunto || t.subcategoria}</p>
-                    <p className="text-xs text-slate-300">Reportado por: {t.creador} | Técnico: {t.tecnico || 'Sin asignar'} | Estatus: <span className="text-amber-400 font-bold">{t.estatus}</span></p>
-                    {t.resolucion && <p className="text-xs text-emerald-400 mt-1">Resolución: {t.resolucion}</p>}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+        {nodoActivo && (historialNodoReporte.length === 0 ? (
+          <EstadoVacio compacto icono={FileSearch} titulo="Este equipo no tiene reportes" descripcion="No aparece ninguna solicitud suya en los últimos 90 días." />
+        ) : (
+          <ul className="divide-y divide-slate-700 border-t border-slate-700 max-h-96 overflow-y-auto">
+            {historialNodoReporte.map(t => (
+              <li key={t.folio} className="py-3">
+                <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm">
+                  <span className="font-mono text-xs text-indigo-300">#{t.folio}</span>
+                  <span className="text-slate-100 font-medium">{t.asunto || textoDeCatalogo(t.subcategoria)}</span>
+                  <EtiquetaEstatus estatus={t.estatus} />
+                </p>
+                <p className="text-xs text-slate-400 mt-1">{fechaDeTicket(t)}. Reportó {nombrePresentable(t.creador)}, atendió {nombrePresentable(t.tecnico) || 'nadie todavía'}.</p>
+                {t.resolucion && <p className="text-sm text-slate-300 mt-1.5">{t.resolucion}</p>}
+              </li>
+            ))}
+          </ul>
+        ))}
       </div>
 
       </>
       )}
 
-      {exportAbierto && createPortal(
-        <div className="fixed inset-0 bg-slate-950/80 flex justify-center items-center z-50 p-4" onClick={() => setExportAbierto(false)}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="titulo-exportar"
-            onClick={(e) => e.stopPropagation()}
-            className="bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 text-slate-200"
-          >
-            <EscCierra onCerrar={() => setExportAbierto(false)} />
-            <div className="flex justify-between items-center border-b border-slate-700 pb-3">
-              <h3 id="titulo-exportar" className="text-lg font-semibold text-white tracking-tight">Exportar a Excel</h3>
-              <button onClick={() => setExportAbierto(false)} aria-label="Cerrar" className="text-slate-400 hover:text-white transition-colors cursor-pointer p-1.5 -m-1.5 rounded-lg"><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>
-            </div>
-
+      {exportAbierto && (
+        <Ventana titulo="Exportar a Excel" descripcion="Se respetan también los filtros de campaña y estado de la pantalla." onCerrar={() => setExportAbierto(false)} ancho="max-w-lg">
+          <div className="space-y-5">
             {historial && historial.parcial && (
-              <p className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
-                Solo se cargaron los tickets activos y los cerrados de los últimos {historial.dias} días. Para exportar fechas más antiguas, carga primero el historial completo.
-                {' '}<button type="button" onClick={historial.cargarTodo} disabled={historial.cargando} className="underline font-medium cursor-pointer">{historial.cargando ? 'Cargando…' : 'Cargar historial completo'}</button>
+              <p className="text-sm text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3.5 py-2.5">
+                Solo están cargadas las solicitudes activas y las cerradas de los últimos {historial.dias} días.
+                {' '}<button type="button" onClick={historial.cargarTodo} disabled={historial.cargando} className="underline font-medium cursor-pointer">{historial.cargando ? 'Cargando…' : 'Cargar todo el historial'}</button>
               </p>
             )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="exp-desde" className="block text-xs font-medium text-slate-300 mb-1">Desde</label>
-                <input id="exp-desde" type="date" value={expDesde} max={expHasta || undefined} onChange={(e) => setExpDesde(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500" />
+                <label htmlFor="exp-desde" className={ETIQUETA}>Creadas desde</label>
+                <input id="exp-desde" type="date" value={expDesde} max={expHasta || undefined} onChange={(e) => setExpDesde(e.target.value)} className={CAMPO} />
               </div>
               <div>
-                <label htmlFor="exp-hasta" className="block text-xs font-medium text-slate-300 mb-1">Hasta</label>
-                <input id="exp-hasta" type="date" value={expHasta} min={expDesde || undefined} onChange={(e) => setExpHasta(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500" />
+                <label htmlFor="exp-hasta" className={ETIQUETA}>Hasta</label>
+                <input id="exp-hasta" type="date" value={expHasta} min={expDesde || undefined} onChange={(e) => setExpHasta(e.target.value)} className={CAMPO} />
               </div>
               <div>
-                <label htmlFor="exp-categoria" className="block text-xs font-medium text-slate-300 mb-1">Categoría</label>
-                <select id="exp-categoria" value={expCategoria} onChange={(e) => { setExpCategoria(e.target.value); setExpSubcategoria(''); }}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500">
-                  <option value="">Todas las categorías</option>
-                  {categoriasExport.map(c => <option key={c} value={c}>{c}</option>)}
+                <label htmlFor="exp-categoria" className={ETIQUETA}>Categoría</label>
+                <select id="exp-categoria" value={expCategoria} onChange={(e) => { setExpCategoria(e.target.value); setExpSubcategoria(''); }} className={CAMPO}>
+                  <option value="">Todas</option>
+                  {categoriasExport.map(c => <option key={c} value={c}>{textoDeCatalogo(c)}</option>)}
                 </select>
               </div>
               <div>
-                <label htmlFor="exp-subcategoria" className="block text-xs font-medium text-slate-300 mb-1">Subcategoría</label>
-                <select id="exp-subcategoria" value={expSubcategoria} onChange={(e) => setExpSubcategoria(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500">
-                  <option value="">Todas las subcategorías</option>
-                  {subcategoriasExport.map(c => <option key={c} value={c}>{c}</option>)}
+                <label htmlFor="exp-subcategoria" className={ETIQUETA}>Subcategoría</label>
+                <select id="exp-subcategoria" value={expSubcategoria} onChange={(e) => setExpSubcategoria(e.target.value)} className={CAMPO}>
+                  <option value="">Todas</option>
+                  {subcategoriasExport.map(c => <option key={c} value={c}>{textoDeCatalogo(c)}</option>)}
                 </select>
               </div>
             </div>
-
-            <p className="text-xs text-slate-400">
-              Se exportarán <strong className="text-white">{ticketsAExportar.length}</strong> {ticketsAExportar.length === 1 ? 'ticket' : 'tickets'}
-              {' '}(se respetan también los filtros de campaña y estatus de arriba). La fecha es la de creación del ticket.
-            </p>
-
-            <div className="flex justify-between items-center pt-3 border-t border-slate-700">
-              <button type="button" onClick={() => { setExpDesde(''); setExpHasta(''); setExpCategoria(''); setExpSubcategoria(''); }}
-                className="text-xs text-slate-400 hover:text-white cursor-pointer">Limpiar filtros</button>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button type="button" onClick={() => { setExpDesde(''); setExpHasta(''); setExpCategoria(''); setExpSubcategoria(''); }} className="text-sm text-slate-400 hover:text-white cursor-pointer">Quitar filtros</button>
               <div className="flex gap-2">
-                <button type="button" onClick={() => setExportAbierto(false)} className="px-4 py-2 rounded-lg text-sm font-medium text-slate-200 bg-slate-700 hover:bg-slate-600 cursor-pointer">Cancelar</button>
-                <button type="button" onClick={exportarExcel} disabled={ticketsAExportar.length === 0}
-                  className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 cursor-pointer">Exportar</button>
+                <button type="button" onClick={() => setExportAbierto(false)} className={BOTON_SECUNDARIO}>Cancelar</button>
+                <button type="button" onClick={exportarExcel} disabled={ticketsAExportar.length === 0} className={BOTON_PRIMARIO}>Exportar {ticketsAExportar.length} {ticketsAExportar.length === 1 ? 'solicitud' : 'solicitudes'}</button>
               </div>
             </div>
           </div>
-        </div>,
-        document.body
+        </Ventana>
       )}
     </div>
   );

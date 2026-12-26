@@ -1,471 +1,139 @@
 import React, { useState } from 'react';
+import { ArrowLeft, FolderTree, ListTree, Plus } from 'lucide-react';
+import { EstadoVacio } from '../components/Estados';
 import { useAvisos } from '../components/Avisos';
-import { Pencil, Trash2, X } from 'lucide-react';
-import EscCierra from '../components/EscCierra';
+import Encabezado from '../components/Encabezado';
+import Ventana from '../components/Ventana';
+import { CampoEstado, CampoOpciones, CampoTexto, RenglonCatalogo } from '../components/Catalogo';
+import { nuevoRegistro } from '../utils/catalogo';
+import { textoDeCatalogo } from '../utils/texto';
+import { BOTON_PRIMARIO, BOTON_SECUNDARIO, CAMPO, ETIQUETA } from '../utils/estilos';
+
+const PRIORIDADES = [['BAJA', 'Baja'], ['MEDIA', 'Media'], ['ALTA', 'Alta']];
+const IMPACTOS = [['MENOR', 'Menor'], ['GENERAL', 'General'], ['SIGNIFICATIVO', 'Significativo'], ['CRITICO', 'Crítico']];
+const nombreDe = (opciones, clave) => opciones.find(([c]) => c === clave)?.[1] || textoDeCatalogo(clave);
+
+function FormularioSubcategoria({ subcategoria, onGuardar, onCerrar }) {
+  const [nombre, setNombre] = useState(subcategoria?.nombre || '');
+  const [estatus, setEstatus] = useState(subcategoria?.estatus || 'ACTIVO');
+  return (
+    <Ventana titulo={subcategoria ? 'Editar subcategoría' : 'Nueva subcategoría'} onCerrar={onCerrar}>
+      <Formulario onCerrar={onCerrar} onGuardar={() => onGuardar({ nombre: nombre.trim().toUpperCase(), estatus })}>
+        <CampoTexto id="subcategoria-nombre" etiqueta="Nombre" ejemplo="Por ejemplo, Diadema" valor={nombre} onCambiar={setNombre} />
+        <CampoEstado id="subcategoria-estatus" valor={estatus} onCambiar={setEstatus} />
+      </Formulario>
+    </Ventana>
+  );
+}
+
+function FormularioElemento({ elemento, onGuardar, onCerrar }) {
+  const [nombre, setNombre] = useState(elemento?.nombre || '');
+  const [prioridad, setPrioridad] = useState(elemento?.prioridad || 'MEDIA');
+  const [impacto, setImpacto] = useState(elemento?.impacto || 'GENERAL');
+  const [sla, setSla] = useState(elemento?.sla || '120');
+  const [estatus, setEstatus] = useState(elemento?.estatus || 'ACTIVO');
+  return (
+    <Ventana titulo={elemento ? 'Editar elemento' : 'Nuevo elemento'} onCerrar={onCerrar}>
+      <Formulario onCerrar={onCerrar} onGuardar={() => onGuardar({ nombre: nombre.trim().toUpperCase(), estatus, prioridad, impacto, sla })}>
+        <CampoTexto id="elemento-nombre" etiqueta="Nombre" ejemplo="Por ejemplo, No se escucha" valor={nombre} onCambiar={setNombre} />
+        <div className="grid grid-cols-2 gap-4">
+          <CampoOpciones id="elemento-prioridad" etiqueta="Prioridad" valor={prioridad} onCambiar={setPrioridad} opciones={PRIORIDADES} />
+          <CampoOpciones id="elemento-impacto" etiqueta="Impacto" valor={impacto} onCambiar={setImpacto} opciones={IMPACTOS} />
+        </div>
+        <div>
+          <label htmlFor="elemento-sla" className={ETIQUETA}>Tiempo de referencia (minutos)</label>
+          <input id="elemento-sla" type="number" min="1" required value={sla} onChange={(e) => setSla(e.target.value)} className={`${CAMPO} tabular-nums`} />
+          <p className="mt-1.5 text-xs text-slate-400">Es informativo: los tickets vencen según el SLA de la categoría.</p>
+        </div>
+        <CampoEstado id="elemento-estatus" valor={estatus} onCambiar={setEstatus} />
+      </Formulario>
+    </Ventana>
+  );
+}
+
+// Cierra la ventana solo si el servidor guardó el cambio
+function Formulario({ onGuardar, onCerrar, children }) {
+  const [guardando, setGuardando] = useState(false);
+  const enviar = async (e) => {
+    e.preventDefault();
+    if (guardando) return;
+    setGuardando(true);
+    if (await onGuardar()) onCerrar(); else setGuardando(false);
+  };
+  return (
+    <form onSubmit={enviar} className="space-y-5">
+      {children}
+      <div className="flex justify-end gap-2 pt-1">
+        <button type="button" onClick={onCerrar} className={BOTON_SECUNDARIO}>Cancelar</button>
+        <button type="submit" disabled={guardando} className={BOTON_PRIMARIO}>{guardando ? 'Guardando…' : 'Guardar'}</button>
+      </div>
+    </form>
+  );
+}
 
 function AdminSubcategoriasView({ categoria, categorias, setCategorias, user, onBack }) {
   const { confirmar } = useAvisos();
-  // Estado de navegación
-  const [subcatActiva, setSubcatActiva] = useState(null);
-  const [modo, setModo] = useState('lista'); // 'lista', 'form'
-  
-  // Estados para Subcategorías
-  const [subcatActual, setSubcatActual] = useState(null);
-  const [formNombre, setFormNombre] = useState('');
-  const [formEstatus, setFormEstatus] = useState('ACTIVO');
+  const [abierta, setAbierta] = useState(null); // id de la subcategoría cuyos elementos se ven
+  const [editando, setEditando] = useState(null); // null, 'nuevo' o el registro del nivel que se está viendo
 
-  // Estados para Elementos
-  const [isElementoModalOpen, setIsElementoModalOpen] = useState(false);
-  const [elementoActual, setElementoActual] = useState(null);
-  const [nombreElemento, setNombreElemento] = useState('');
-  const [prioridad, setPrioridad] = useState('MEDIA');
-  const [impacto, setImpacto] = useState('GENERAL');
-  const [sla, setSla] = useState('120');
-  const [elemEstatus, setElemEstatus] = useState('ACTIVO');
+  const actual = categorias.find(c => c.id === categoria.id) || categoria;
+  const subcategorias = actual.subcategorias || [];
+  const subcategoria = subcategorias.find(s => s.id === abierta) || null;
+  const elementos = subcategoria?.elementos || [];
 
-  const catActual = categorias.find(c => c.id === categoria.id) || categoria;
+  // Guardan la lista completa de subcategorías (o de elementos) y devuelven true si el servidor la aceptó
+  const guardarSubs = (nuevas) => setCategorias(categorias.map(c => (c.id === actual.id ? { ...c, subcategorias: nuevas } : c)));
+  const guardarElementos = (nuevos) => guardarSubs(subcategorias.map(s => (s.id === subcategoria.id ? { ...s, elementos: nuevos } : s)));
 
-  const fechaActualFormateada = () => {
-    return new Date().toLocaleString('es-MX', { 
-      day: '2-digit', month: '2-digit', year: 'numeric', 
-      hour: '2-digit', minute: '2-digit', second: '2-digit' 
-    });
+  const enElementos = !!subcategoria;
+  const lista = enElementos ? elementos : subcategorias;
+  const guardarLista = enElementos ? guardarElementos : guardarSubs;
+  const guardar = (datos) => guardarLista(editando === 'nuevo'
+    ? [...lista, { ...nuevoRegistro(lista, user), ...datos, ...(enElementos ? {} : { elementos: [] }) }]
+    : lista.map(x => (x.id === editando.id ? { ...x, ...datos } : x)));
+
+  const eliminar = async (item) => {
+    const cuantos = (item.elementos || []).length;
+    const aviso = !enElementos && cuantos > 0 ? ` También se borran sus ${cuantos === 1 ? '1 elemento' : `${cuantos} elementos`}.` : '';
+    if (await confirmar(`¿Eliminar ${textoDeCatalogo(item.nombre)}?${aviso} Los tickets que ya lo usan no cambian.`, { textoConfirmar: 'Eliminar' })) guardarLista(lista.filter(x => x.id !== item.id));
   };
 
-  // ==========================================
-  // FUNCIONES PARA SUBCATEGORÍAS
-  // ==========================================
-  const abrirNuevaSubcat = () => {
-    setFormNombre('');
-    setFormEstatus('ACTIVO');
-    setSubcatActual(null);
-    setModo('form');
-  };
-
-  const abrirEdicionSubcat = (sub) => {
-    setSubcatActual(sub);
-    setFormNombre(sub.nombre);
-    setFormEstatus(sub.estatus || 'ACTIVO');
-    setModo('form');
-  };
-
-  const guardarSubcategoria = (e) => {
-    e.preventDefault();
-    if (!formNombre.trim()) return;
-
-    const usuarioNombre = user?.name || 'ADMINISTRADOR';
-    const fechaHoy = fechaActualFormateada();
-
-    const nuevasCategorias = categorias.map(c => {
-      if (c.id === catActual.id) {
-        let subsActualizadas = [...(c.subcategorias || [])];
-        
-        if (!subcatActual) {
-          // Crear
-          const nuevoId = subsActualizadas.length > 0 
-            ? Math.max(...subsActualizadas.map(s => Number(s.id) || 0)) + 1 
-            : 1;
-          subsActualizadas.push({
-            id: nuevoId,
-            nombre: formNombre.trim().toUpperCase(),
-            estatus: formEstatus,
-            fecAlta: fechaHoy,
-            fec_alta: fechaHoy,
-            usuario: usuarioNombre,
-            elementos: []
-          });
-        } else {
-          // Editar
-          subsActualizadas = subsActualizadas.map(sub => 
-            sub.id === subcatActual.id 
-              ? { ...sub, nombre: formNombre.trim().toUpperCase(), estatus: formEstatus } 
-              : sub
-          );
-        }
-        return { ...c, subcategorias: subsActualizadas };
-      }
-      return c;
-    });
-
-    setCategorias(nuevasCategorias);
-    setModo('lista');
-  };
-
-  const eliminarSubcategoria = async (id) => {
-    if (await confirmar('¿Estás seguro de eliminar esta subcategoría y todos sus elementos?')) {
-      const nuevasCategorias = categorias.map(c => {
-        if (c.id === catActual.id) {
-          return { ...c, subcategorias: (c.subcategorias || []).filter(sub => sub.id !== id) };
-        }
-        return c;
-      });
-      setCategorias(nuevasCategorias);
-    }
-  };
-
-  // ==========================================
-  // FUNCIONES PARA ELEMENTOS
-  // ==========================================
-  const abrirNuevoElemento = () => {
-    setNombreElemento('');
-    setPrioridad('MEDIA');
-    setImpacto('GENERAL');
-    setSla('120');
-    setElemEstatus('ACTIVO');
-    setElementoActual(null);
-    setIsElementoModalOpen(true);
-  };
-
-  const abrirEdicionElemento = (elem) => {
-    setNombreElemento(elem.nombre);
-    setPrioridad(elem.prioridad || 'MEDIA');
-    setImpacto(elem.impacto || 'GENERAL');
-    setSla(elem.sla || '120');
-    setElemEstatus(elem.estatus || 'ACTIVO');
-    setElementoActual(elem);
-    setIsElementoModalOpen(true);
-  };
-
-  const guardarElemento = async (e) => {
-    e.preventDefault();
-    if (!nombreElemento.trim() || !subcatActiva) return;
-
-    const usuarioNombre = user?.name || 'ADMINISTRADOR';
-    const fechaHoy = fechaActualFormateada();
-
-    const nuevasCategorias = categorias.map(c => {
-      if (c.id === catActual.id) {
-        const subsActualizadas = (c.subcategorias || []).map(sub => {
-          if (sub.id === subcatActiva.id) {
-            let elemsActualizados = [...(sub.elementos || [])];
-            
-            if (!elementoActual) {
-              // Crear
-              const nuevoElemId = elemsActualizados.length > 0 
-                ? Math.max(...elemsActualizados.map(el => Number(el.id) || 0)) + 1 
-                : 1;
-              elemsActualizados.push({
-                id: nuevoElemId,
-                nombre: nombreElemento.trim().toUpperCase(),
-                estatus: elemEstatus,
-                fecAlta: fechaHoy,
-                fec_alta: fechaHoy,
-                usuario: usuarioNombre,
-                prioridad: prioridad,
-                impacto: impacto,
-                sla: sla
-              });
-            } else {
-              // Editar
-              elemsActualizados = elemsActualizados.map(el => 
-                el.id === elementoActual.id 
-                  ? { ...el, nombre: nombreElemento.trim().toUpperCase(), estatus: elemEstatus, prioridad, impacto, sla } 
-                  : el
-              );
-            }
-            return { ...sub, elementos: elemsActualizados };
-          }
-          return sub;
-        });
-        return { ...c, subcategorias: subsActualizadas };
-      }
-      return c;
-    });
-
-    if (!(await setCategorias(nuevasCategorias))) return;
-    setIsElementoModalOpen(false);
-
-    // Actualizar la referencia de la subcategoría activa para que la tabla se refresque
-    const subActualizada = nuevasCategorias.find(c => c.id === catActual.id).subcategorias.find(s => s.id === subcatActiva.id);
-    setSubcatActiva(subActualizada);
-  };
-
-  const eliminarElemento = async (elemId) => {
-    if (await confirmar('¿Estás seguro de eliminar este elemento?')) {
-      const nuevasCategorias = categorias.map(c => {
-        if (c.id === catActual.id) {
-          const subsActualizadas = (c.subcategorias || []).map(sub => {
-            if (sub.id === subcatActiva.id) {
-              return { ...sub, elementos: (sub.elementos || []).filter(el => el.id !== elemId) };
-            }
-            return sub;
-          });
-          return { ...c, subcategorias: subsActualizadas };
-        }
-        return c;
-      });
-      setCategorias(nuevasCategorias);
-      const subActualizada = nuevasCategorias.find(c => c.id === catActual.id).subcategorias.find(s => s.id === subcatActiva.id);
-      setSubcatActiva(subActualizada);
-    }
-  };
-
-  // ==========================================
-  // VISTA: LISTADO DE ELEMENTOS
-  // ==========================================
-  if (subcatActiva) {
-    return (
-      <div className="animate-fade-in max-w-7xl mx-auto space-y-6 text-slate-200">
-        
-        {/* ENCABEZADO IDÉNTICO */}
-        <div className="flex justify-between items-start">
-          <div>
-            <h1 className="text-2xl font-semibold text-white tracking-tight">
-              SUBCATEGORÍA: <span className="font-light text-indigo-400">{subcatActiva.nombre}</span>
-            </h1>
-            <p className="text-slate-400 text-sm mt-1">Administración de elementos y SLA</p>
-          </div>
-          <button 
-            onClick={() => setSubcatActiva(null)}
-            className="bg-slate-700 hover:bg-slate-600 text-slate-200 px-4 py-2 rounded-lg font-bold text-sm shadow transition-colors border border-slate-600"
-          >
-            « Regresar
-          </button>
-        </div>
-
-        <div className="bg-slate-800 rounded-xl shadow-lg border border-slate-700 p-6 space-y-4">
-          <button 
-            onClick={abrirNuevoElemento}
-            className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 rounded-lg font-bold text-sm shadow transition-colors flex items-center gap-2 w-fit"
-          >
-            Nuevo elemento
-          </button>
-
-          {isElementoModalOpen && (
-            <div className="fixed inset-0 bg-slate-950/80 flex justify-center items-center z-50 p-4">
-              <div role="dialog" aria-modal="true" aria-labelledby="titulo-elemento" className="bg-slate-800 border border-slate-700 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden text-slate-200 p-6 space-y-4">
-                <EscCierra onCerrar={() => setIsElementoModalOpen(false)} />
-                <div className="flex justify-between items-center border-b border-slate-700 pb-3">
-                  <h3 id="titulo-elemento" className="text-lg font-semibold text-white tracking-tight">{elementoActual ? 'Editar elemento' : 'Nuevo elemento'}</h3>
-                  <button onClick={() => setIsElementoModalOpen(false)} aria-label="Cerrar" className="text-slate-400 hover:text-white transition-colors cursor-pointer p-1.5 -m-1.5 rounded-lg"><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>
-                </div>
-                <form onSubmit={guardarElemento} className="space-y-4">
-                  <div>
-                    <label htmlFor="adminsubcategorias-campo-1" className="block text-xs font-medium text-slate-300 mb-1">Nombre del Elemento:</label>
-                    <input id="adminsubcategorias-campo-1" type="text" required value={nombreElemento} onChange={(e) => setNombreElemento(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500" />
-                  </div>
-                  <div>
-                    <label htmlFor="adminsubcategorias-campo-2" className="block text-xs font-medium text-slate-300 mb-1">Prioridad:</label>
-                    <select id="adminsubcategorias-campo-2" value={prioridad} onChange={(e) => setPrioridad(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500">
-                      <option value="BAJA">BAJA</option>
-                      <option value="MEDIA">MEDIA</option>
-                      <option value="ALTA">ALTA</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="adminsubcategorias-campo-3" className="block text-xs font-medium text-slate-300 mb-1">Impacto:</label>
-                    <select id="adminsubcategorias-campo-3" value={impacto} onChange={(e) => setImpacto(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500">
-                      <option value="MENOR">MENOR</option>
-                      <option value="GENERAL">GENERAL</option>
-                      <option value="SIGNIFICATIVO">SIGNIFICATIVO</option>
-                      <option value="CRITICO">CRITICO</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="adminsubcategorias-campo-4" className="block text-xs font-medium text-slate-300 mb-1">SLA en Minutos:</label>
-                    <input id="adminsubcategorias-campo-4" type="number" required value={sla} onChange={(e) => setSla(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500" />
-                  </div>
-                  <div className="flex items-center gap-6 bg-slate-900/50 p-3 rounded-lg border border-slate-700">
-                    <span className="text-xs font-medium">Estatus:</span>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input type="radio" name="elemEstatus" value="ACTIVO" checked={elemEstatus === 'ACTIVO'} onChange={() => setElemEstatus('ACTIVO')} className="accent-green-500" />
-                      <span className="text-xs font-semibold text-green-400">ACTIVO</span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input type="radio" name="elemEstatus" value="BAJA" checked={elemEstatus === 'BAJA'} onChange={() => setElemEstatus('BAJA')} className="accent-red-500" />
-                      <span className="text-xs font-semibold text-red-400">BAJA</span>
-                    </label>
-                  </div>
-                  <div className="flex justify-end gap-3 pt-2 border-t border-slate-700">
-                    <button type="button" onClick={() => setIsElementoModalOpen(false)} className="bg-slate-700 px-4 py-2 rounded-lg text-xs font-bold mt-2">Cancelar</button>
-                    <button type="submit" className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs font-bold mt-2">Guardar</button>
-                  </div>
-                </form>
-              </div>
-            </div>
-          )}
-
-          <div className="overflow-x-auto border border-slate-700 rounded-lg">
-            <table className="w-full text-left text-sm text-slate-300">
-              <thead className="bg-slate-700 text-slate-200 text-xs">
-                <tr>
-                  <th className="px-4 py-3">ID</th>
-                  <th className="px-4 py-3">Categoría / Elemento</th>
-                  <th className="px-4 py-3">Estatus</th>
-                  <th className="px-4 py-3">Fec. Alta</th>
-                  <th className="px-4 py-3">Usuario</th>
-                  <th className="px-4 py-3">Prioridad</th>
-                  <th className="px-4 py-3">Impacto</th>
-                  <th className="px-4 py-3">SLA en Minutos</th>
-                  <th className="px-4 py-3 text-center">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-700">
-                {!subcatActiva.elementos || subcatActiva.elementos.length === 0 ? (
-                  <tr>
-                    <td colSpan="9" className="px-4 py-8 text-center text-slate-500 italic">No hay elementos registrados en esta subcategoría.</td>
-                  </tr>
-                ) : (
-                  subcatActiva.elementos.map((elem) => (
-                    <tr key={elem.id} className="hover:bg-slate-700/50 transition-colors">
-                      <td className="px-4 py-3 font-bold">{elem.id}</td>
-                      <td className="px-4 py-3 font-semibold text-white flex items-center gap-2">
-                        
-                        <span>{elem.nombre}</span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded text-xs font-bold ${(elem.estatus || 'ACTIVO') === 'ACTIVO' ? 'bg-green-600/30 text-green-400' : 'bg-red-600/30 text-red-400'}`}>
-                          {elem.estatus || 'ACTIVO'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-slate-400 text-xs">{elem.fecAlta || elem.fec_alta || 'N/D'}</td>
-                      <td className="px-4 py-3 text-slate-300">{elem.usuario || 'SISTEMA'}</td>
-                      <td className="px-4 py-3 font-medium text-indigo-300">{elem.prioridad}</td>
-                      <td className="px-4 py-3 text-slate-300">{elem.impacto}</td>
-                      <td className="px-4 py-3 font-mono text-green-400 font-bold">{elem.sla}</td>
-                      <td className="px-4 py-3 text-center flex justify-center gap-2">
-                        <button onClick={() => abrirEdicionElemento(elem)} className="p-1.5 bg-blue-600/20 text-blue-400 hover:bg-blue-600 hover:text-white rounded transition-colors" title="Editar">
-<Pencil size={15} strokeWidth={1.75} />
-</button>
-                        <button onClick={() => eliminarElemento(elem.id)} className="p-1.5 bg-red-600/20 text-red-400 hover:bg-red-600 hover:text-white rounded transition-colors" title="Eliminar">
-<Trash2 size={15} strokeWidth={1.75} />
-</button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ==========================================
-  // VISTA: FORMULARIO SUBCATEGORÍA
-  // ==========================================
-  if (modo === 'form') {
-    return (
-      <div className="animate-fade-in max-w-2xl mx-auto bg-slate-800 rounded-xl shadow-2xl border border-slate-700 text-slate-200 overflow-hidden">
-        <div className="bg-slate-700 py-4 px-6 text-center border-b border-slate-600">
-          <h2 className="text-xl font-semibold tracking-tight text-white tracking-tight">
-            {!subcatActual ? 'Registrar nueva subcategoría' : 'Editar subcategoría'}
-          </h2>
-        </div>
-        <form onSubmit={guardarSubcategoria} className="p-8 space-y-6">
-          <div className="space-y-4">
-            <div>
-              <label htmlFor="adminsubcategorias-campo-5" className="block text-sm font-bold text-slate-300 mb-2">Nombre de la Subcategoría:</label>
-              <input id="adminsubcategorias-campo-5" type="text" required value={formNombre} onChange={(e) => setFormNombre(e.target.value)} placeholder="Ej. DIADEMA" className="w-full px-4 py-2.5 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
-            </div>
-            <div className="flex items-center gap-6 bg-slate-900/50 p-4 rounded-lg border border-slate-700">
-              <span className="text-sm font-bold">Estatus:</span>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="radio" name="estatus" value="ACTIVO" checked={formEstatus === 'ACTIVO'} onChange={() => setFormEstatus('ACTIVO')} className="accent-green-500" />
-                <span className="text-sm font-semibold text-green-400">ACTIVO</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="radio" name="estatus" value="BAJA" checked={formEstatus === 'BAJA'} onChange={() => setFormEstatus('BAJA')} className="accent-red-500" />
-                <span className="text-sm font-semibold text-red-400">BAJA</span>
-              </label>
-            </div>
-          </div>
-          <div className="flex justify-end gap-4 pt-6 border-t border-slate-700">
-            <button type="button" onClick={() => setModo('lista')} className="bg-slate-700 hover:bg-slate-600 text-slate-200 px-6 py-2.5 rounded-lg font-bold border border-slate-600 transition-colors text-sm">Cancelar</button>
-            <button type="submit" className="bg-blue-600 hover:bg-blue-500 text-white px-8 py-2.5 rounded-lg shadow-lg font-bold transition-colors text-sm">Guardar subcategoría</button>
-          </div>
-        </form>
-      </div>
-    );
-  }
-
-  // ==========================================
-  // VISTA PRINCIPAL: LISTADO DE SUBCATEGORÍAS
-  // ==========================================
   return (
-    <div className="animate-fade-in max-w-7xl mx-auto space-y-6 text-slate-200">
-      
-      {/* ENCABEZADO IDÉNTICO */}
-      <div className="flex justify-between items-start">
-        <div>
-          <h1 className="text-2xl font-semibold text-white tracking-tight">
-            CATEGORÍA: <span className="font-light text-indigo-400">{catActual.nombre}</span>
-          </h1>
-          <p className="text-slate-400 text-sm mt-1">Administración de Subcategorías</p>
-        </div>
-        <button 
-          onClick={() => onBack(null)}
-          className="bg-slate-700 hover:bg-slate-600 text-slate-200 px-4 py-2 rounded-lg font-bold text-sm shadow transition-colors border border-slate-600"
-        >
-          « Regresar
-        </button>
+    <div className="animate-fade-in max-w-5xl mx-auto space-y-5 text-slate-200">
+      <button type="button" onClick={() => (enElementos ? setAbierta(null) : onBack(null))} className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-400 hover:text-white transition-colors cursor-pointer">
+        <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" /> {enElementos ? textoDeCatalogo(actual.nombre) : 'Categorías'}
+      </button>
+      <Encabezado
+        titulo={textoDeCatalogo(enElementos ? subcategoria.nombre : actual.nombre)}
+        descripcion={enElementos ? 'Fallas que se pueden elegir dentro de esta subcategoría.' : 'Subcategorías que se pueden elegir al reportar.'}
+      >
+        <button type="button" onClick={() => setEditando('nuevo')} className={BOTON_PRIMARIO}><Plus size={16} strokeWidth={2} aria-hidden="true" /> {enElementos ? 'Nuevo elemento' : 'Nueva subcategoría'}</button>
+      </Encabezado>
+
+      <div className="bg-slate-800 rounded-2xl border border-slate-700 overflow-hidden">
+        {lista.length === 0 ? (
+          <EstadoVacio icono={enElementos ? ListTree : FolderTree} titulo={enElementos ? 'Esta subcategoría no tiene elementos' : 'Esta categoría no tiene subcategorías'} descripcion="Puedes dejarla así o agregar opciones más específicas." />
+        ) : (
+          <ul className="divide-y divide-slate-700">
+            {lista.map(item => (
+              <RenglonCatalogo
+                key={item.id}
+                item={item}
+                detalle={enElementos
+                  ? [item.prioridad && `Prioridad ${nombreDe(PRIORIDADES, item.prioridad).toLowerCase()}`, item.impacto && `Impacto ${nombreDe(IMPACTOS, item.impacto).toLowerCase()}`, item.sla && `Referencia: ${item.sla} min`].filter(Boolean).join(' · ')
+                  : (item.elementos || []).length > 0 ? `${item.elementos.length} ${item.elementos.length === 1 ? 'elemento' : 'elementos'}: ${item.elementos.map(e => textoDeCatalogo(e.nombre)).join(', ')}` : 'Sin elementos'}
+                onAbrir={enElementos ? undefined : () => setAbierta(item.id)}
+                onEditar={() => setEditando(item)}
+                onEliminar={() => eliminar(item)}
+              />
+            ))}
+          </ul>
+        )}
       </div>
 
-      <div className="bg-slate-800 rounded-xl shadow-lg border border-slate-700 p-6 space-y-4">
-        
-        <button 
-          onClick={abrirNuevaSubcat}
-          className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 rounded-lg font-bold text-sm shadow transition-colors flex items-center gap-2 w-fit"
-        >
-          Nueva subcategoría
-        </button>
-
-        <div className="overflow-x-auto border border-slate-700 rounded-lg">
-          <table className="w-full text-left text-sm text-slate-300">
-            <thead className="bg-slate-700 text-slate-200 text-xs">
-              <tr>
-                <th className="px-4 py-3">ID</th>
-                <th className="px-4 py-3">Subcategoría</th>
-                <th className="px-4 py-3">Estatus</th>
-                <th className="px-4 py-3">Fec. Alta</th>
-                <th className="px-4 py-3">Usuario</th>
-                <th className="px-4 py-3 text-center">Acciones</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-700">
-              {!catActual.subcategorias || catActual.subcategorias.length === 0 ? (
-                <tr>
-                  <td colSpan="6" className="px-4 py-8 text-center text-slate-500 italic">No hay subcategorías registradas.</td>
-                </tr>
-              ) : (
-                catActual.subcategorias.map((sub) => (
-                  <tr key={sub.id} className="hover:bg-slate-700/50 transition-colors">
-                    <td className="px-4 py-3 font-bold">{sub.id}</td>
-                    <td className="px-4 py-3 font-semibold text-white flex items-center gap-3">
-                      {/* ICONO DE CUADRICULA COMO BOTON PARA VER ELEMENTOS */}
-                      <button 
-                        onClick={() => setSubcatActiva(sub)}
-                        className="text-blue-400 hover:text-blue-300 font-bold text-base bg-blue-500/20 hover:bg-blue-500/30 w-7 h-7 rounded flex items-center justify-center transition-colors"
-                        title="Ver Elementos"
-                      >
-                        ⊕
-                      </button>
-                      <span>{sub.nombre}</span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-0.5 rounded text-xs font-bold ${(sub.estatus || 'ACTIVO') === 'ACTIVO' ? 'bg-green-600/30 text-green-400' : 'bg-red-600/30 text-red-400'}`}>
-                        {sub.estatus || 'ACTIVO'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-slate-400 text-xs">{sub.fecAlta || sub.fec_alta || 'N/D'}</td>
-                    <td className="px-4 py-3 text-slate-300">{sub.usuario || 'SISTEMA'}</td>
-                    <td className="px-4 py-3 text-center flex justify-center gap-2">
-                      <button onClick={() => abrirEdicionSubcat(sub)} className="p-1.5 bg-blue-600/20 text-blue-400 hover:bg-blue-600 hover:text-white rounded transition-colors" title="Editar">
-<Pencil size={15} strokeWidth={1.75} />
-</button>
-                      <button onClick={() => eliminarSubcategoria(sub.id)} className="p-1.5 bg-red-600/20 text-red-400 hover:bg-red-600 hover:text-white rounded transition-colors" title="Eliminar">
-<Trash2 size={15} strokeWidth={1.75} />
-</button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-      </div>
+      {editando && (enElementos
+        ? <FormularioElemento elemento={editando === 'nuevo' ? null : editando} onGuardar={guardar} onCerrar={() => setEditando(null)} />
+        : <FormularioSubcategoria subcategoria={editando === 'nuevo' ? null : editando} onGuardar={guardar} onCerrar={() => setEditando(null)} />)}
     </div>
   );
 }

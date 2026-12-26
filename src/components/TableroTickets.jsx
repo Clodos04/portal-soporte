@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { nombrePresentable } from '../utils/texto';
-import { calcularSLA, formatearDuracion } from '../utils/sla';
+import { nombrePresentable, textoDeCatalogo } from '../utils/texto';
+import { calcularSLA, describirSla } from '../utils/sla';
+import { fechaDeTicket } from '../utils/fechas';
 import { tipoEstatus } from '../utils/estatus';
 
 // Tablero tipo Kanban: una columna por estatus. Los técnicos arrastran una tarjeta para cambiar el estatus.
@@ -11,18 +12,13 @@ const COLUMNAS = [
   { clave: 'cerrado', titulo: 'Cerrado', estatus: 'Cerrado', punto: 'bg-slate-500' }
 ];
 
-const LIMITE_CERRADOS = 20;
-
-function textoSla(sla) {
-  if (sla.nivel === 'vencido') return { texto: `Vencido hace ${formatearDuracion(-sla.restanteMin)}`, clase: 'text-red-400', punto: 'bg-red-400' };
-  if (sla.nivel === 'riesgo') return { texto: `Vence en ${formatearDuracion(sla.restanteMin)}`, clase: 'text-amber-400', punto: 'bg-amber-400' };
-  if (sla.nivel === 'ok') return { texto: `Vence en ${formatearDuracion(sla.restanteMin)}`, clase: 'text-slate-400', punto: 'bg-emerald-400' };
-  return null;
-}
+// Los cerrados son cientos: se muestran por partes para que el tablero no quede con una columna kilométrica
+const LOTE_CERRADOS = 8;
 
 function TableroTickets({ tickets, categorias, puedeMover, onAbrir, onMover, foliosNuevos, mostrarSla = true }) {
   const [arrastrando, setArrastrando] = useState(null);
   const [columnaSobre, setColumnaSobre] = useState(null);
+  const [limiteCerrados, setLimiteCerrados] = useState(LOTE_CERRADOS);
 
   const porColumna = (clave) => {
     const lista = tickets.filter(t => {
@@ -47,7 +43,7 @@ function TableroTickets({ tickets, categorias, puedeMover, onAbrir, onMover, fol
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
       {COLUMNAS.map(col => {
         const todos = porColumna(col.clave);
-        const visibles = col.clave === 'cerrado' ? todos.slice(0, LIMITE_CERRADOS) : todos;
+        const visibles = col.clave === 'cerrado' ? todos.slice(0, limiteCerrados) : todos;
         const resaltada = columnaSobre === col.clave && puedeMover;
         return (
           <section
@@ -69,7 +65,7 @@ function TableroTickets({ tickets, categorias, puedeMover, onAbrir, onMover, fol
                 <p className="text-xs text-slate-500 text-center py-6">{puedeMover ? 'Suelta una tarjeta aquí' : 'Sin tickets'}</p>
               )}
               {visibles.map(t => {
-                const sla = mostrarSla ? textoSla(calcularSLA(t, categorias)) : null; // los clientes no ven el SLA
+                const sla = mostrarSla && col.clave !== 'cerrado' ? describirSla(calcularSLA(t, categorias)) : null; // los clientes no ven el SLA
                 return (
                   <article
                     key={t.folio}
@@ -86,23 +82,24 @@ function TableroTickets({ tickets, categorias, puedeMover, onAbrir, onMover, fol
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-xs text-indigo-300">#{t.folio}</span>
                       {sla && (
-                        <span className={`flex items-center gap-1.5 text-xs ${sla.clase}`}>
+                        <span className={`flex items-center gap-1.5 text-xs ${sla.texto}`}>
                           <span className={`w-1.5 h-1.5 rounded-full ${sla.punto}`} />
-                          {sla.texto}
+                          {sla.mensaje}
                         </span>
                       )}
                     </div>
-                    <p className="text-sm text-white mt-1.5 line-clamp-2">{t.asunto || t.subcategoria || 'Sin asunto'}</p>
+                    <p className="text-sm text-white mt-1.5 line-clamp-2">{t.asunto || textoDeCatalogo(t.subcategoria) || 'Sin asunto'}</p>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-slate-400">
                       <span>{nombrePresentable(t.creador) || 'Sin solicitante'}</span>
+                      <span>{fechaDeTicket(t, { hora: true })}</span>
                       {t.equipo && t.equipo !== 'Ninguno' && <span className="font-mono">{t.equipo}</span>}
                     </div>
                     <p className="text-xs mt-2 text-slate-500">
-                      Técnico: <span className="text-slate-300">{nombrePresentable(t.tecnico) || 'Sin asignar'}</span>
+                      Técnico: <span className="text-slate-300">{t.tecnico && t.tecnico !== 'Sin Asignar' ? nombrePresentable(t.tecnico) : 'Sin asignar'}</span>
                     </p>
                     {puedeMover && (
                       <select
-                        aria-label={`Mover el ticket ${t.folio} a otro estatus`}
+                        aria-label={`Mover el ticket ${t.folio} a otro estado`}
                         value=""
                         onClick={(e) => e.stopPropagation()}
                         onKeyDown={(e) => e.stopPropagation()}
@@ -118,8 +115,11 @@ function TableroTickets({ tickets, categorias, puedeMover, onAbrir, onMover, fol
                   </article>
                 );
               })}
-              {col.clave === 'cerrado' && todos.length > LIMITE_CERRADOS && (
-                <p className="text-xs text-slate-500 text-center pt-1">Mostrando los {LIMITE_CERRADOS} más recientes de {todos.length}</p>
+              {col.clave === 'cerrado' && todos.length > visibles.length && (
+                <button type="button" onClick={() => setLimiteCerrados(n => n + LOTE_CERRADOS * 2)}
+                  className="w-full py-2.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer">
+                  Ver más cerrados ({todos.length - visibles.length})
+                </button>
               )}
             </div>
           </section>

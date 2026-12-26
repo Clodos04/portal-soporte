@@ -51,7 +51,7 @@ function Menu({ currentView, setCurrentView, user, abierto, onCerrar, onAbrirBus
           <img
             src={logoContactus}
             alt="Contactus Contact Center"
-            className={`h-7 w-auto object-contain ${isDarkMode ? 'brightness-0 invert' : ''}`}
+            className={`logo h-7 w-auto object-contain ${isDarkMode ? 'brightness-0 invert' : ''}`}
           />
           <button onClick={onCerrar} aria-label="Cerrar menú" className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer">
             <X size={18} strokeWidth={1.75} />

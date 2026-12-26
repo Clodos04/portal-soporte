@@ -30,6 +30,7 @@ export function generarTicketsDemo(cantidad = 140, ahora = new Date()) {
   const azar = crearAleatorio(20261107);
   const elegir = (lista) => lista[Math.floor(azar() * lista.length)];
   const tickets = [];
+  const consecutivo = {}; // como en el portal: el folio es DDMMAA y el número de solicitud de ese día
 
   for (let i = 0; i < cantidad; i++) {
     // Más tickets recientes que antiguos, y casi todos en horario laboral y entre semana
@@ -56,7 +57,7 @@ export function generarTicketsDemo(cantidad = 140, ahora = new Date()) {
 
     tickets.push({
       id: i + 1,
-      folio: `${pad(creado.getDate())}${pad(creado.getMonth() + 1)}${String(creado.getFullYear()).slice(-2)}${pad((i % 40) + 1)}`,
+      folio: `${pad(creado.getDate())}${pad(creado.getMonth() + 1)}${String(creado.getFullYear()).slice(-2)}${pad(consecutivo[diaCreado] = (consecutivo[diaCreado] || 0) + 1)}`,
       asunto: `${elegir(categoria.subs)} - reporte de prueba ${i + 1}`,
       creador: elegir(SOLICITANTES),
       tecnico: sinAsignar ? 'Sin Asignar' : elegir(TECNICOS),

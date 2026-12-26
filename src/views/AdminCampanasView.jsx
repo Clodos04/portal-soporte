@@ -1,108 +1,55 @@
 import React, { useState } from 'react';
-import { useAvisos } from '../components/Avisos';
+import { Megaphone, Search } from 'lucide-react';
+import { normalizarTexto } from '../utils/texto';
+import { esTicketCerrado } from '../utils/sla';
+import { CAMPO } from '../utils/estilos';
+import Encabezado from '../components/Encabezado';
+import { EstadoVacio } from '../components/Estados';
 
-function AdminCampanasView({ campanas = [], setCampanas }) {
-  const { avisar, confirmar } = useAvisos();
-  const [nuevaCampana, setNuevaCampana] = useState('');
-
-  const handleAgregar = (e) => {
-    e.preventDefault();
-    if (!nuevaCampana.trim()) return;
-    
-    const campanaTrim = nuevaCampana.trim();
-    if (campanas.includes(campanaTrim)) {
-      avisar('Esta campaña ya existe.', 'info');
-      return;
-    }
-
-    fetch('/api/campanas', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nombre: campanaTrim })
-    })
-    .then(() => {
-      setCampanas([...campanas, campanaTrim]);
-      setNuevaCampana('');
-    })
-    .catch(err => console.error('Error al guardar campaña:', err));
-  };
-
-  const handleEliminar = async (campanaAEliminar) => {
-    if (campanas.length <= 1) {
-      avisar('Debe existir al menos una campaña en el sistema.', 'info');
-      return;
-    }
-    if (await confirmar(`¿Estás seguro de eliminar la campaña ${campanaAEliminar}?`)) {
-      fetch(`/api/campanas/${encodeURIComponent(campanaAEliminar)}`, {
-        method: 'DELETE'
-      })
-      .then(() => {
-        setCampanas(campanas.filter(c => c !== campanaAEliminar));
-      })
-      .catch(err => console.error('Error al eliminar campaña:', err));
-    }
-  };
+// Las campañas se leen de la base de Centinela: aquí solo se consultan (el portal no puede crearlas ni borrarlas).
+function AdminCampanasView({ campanas = [], tickets = [] }) {
+  const [busqueda, setBusqueda] = useState('');
+  const filas = campanas.map(nombre => {
+    const suyos = tickets.filter(t => normalizarTexto(t.campana) === normalizarTexto(nombre));
+    return { nombre, total: suyos.length, abiertos: suyos.filter(t => !esTicketCerrado(t)).length };
+  }).filter(f => normalizarTexto(f.nombre).includes(normalizarTexto(busqueda)))
+    .sort((a, b) => b.total - a.total || String(a.nombre).localeCompare(String(b.nombre), 'es', { numeric: true }));
 
   return (
-    <div className="animate-fade-in max-w-4xl mx-auto space-y-6 text-slate-200">
-      
-      <div className="bg-slate-800 p-6 rounded-xl border border-slate-700 shadow-lg">
-        <h1 className="text-2xl font-semibold text-white tracking-tight">Administración de Campañas</h1>
-        <p className="text-slate-400 text-sm mt-1">Agrega o elimina campañas del sistema de soporte</p>
-      </div>
+    <div className="animate-fade-in max-w-4xl mx-auto space-y-5 text-slate-200">
+      <Encabezado titulo="Campañas" descripcion="Vienen de Centinela y se actualizan solas. Para agregar o quitar una, hazlo en Centinela." />
 
-      <div className="bg-slate-800 rounded-xl shadow-lg border border-slate-700 p-6 space-y-6">
-        
-        <form onSubmit={handleAgregar} className="flex flex-col sm:flex-row gap-4">
-          <input aria-label="Nombre de la nueva campaña" 
-            type="text"
-            placeholder="Nombre de la nueva campaña (ej. *111R10)"
-            value={nuevaCampana}
-            onChange={(e) => setNuevaCampana(e.target.value)}
-            className="flex-grow min-w-0 px-4 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm outline-none focus:border-green-500 transition-colors"
-          />
-          <button 
-            type="submit"
-            className="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-2.5 rounded-lg font-bold text-sm transition-colors"
-          >
-            Agregar campaña
-          </button>
-        </form>
-
-        <div className="overflow-x-auto border border-slate-700 rounded-lg">
-          <table className="w-full text-left text-sm text-slate-300">
-            <thead className="bg-slate-700 text-slate-200 text-xs">
-              <tr>
-                <th className="px-6 py-3">Nombre de la Campaña</th>
-                <th className="px-6 py-3 text-center">Acciones</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-700">
-              {campanas.length === 0 ? (
+      <div className="bg-slate-800 rounded-2xl border border-slate-700 p-4 sm:p-5 space-y-4">
+        {campanas.length > 8 && (
+          <div className="relative">
+            <Search size={15} strokeWidth={1.75} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" aria-hidden="true" />
+            <input type="text" aria-label="Buscar campañas" placeholder="Buscar campaña…" autoComplete="off" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} className={`${CAMPO} !pl-9 !py-2`} />
+          </div>
+        )}
+        {filas.length === 0 ? (
+          <EstadoVacio icono={Megaphone} titulo={campanas.length === 0 ? 'No se pudieron leer las campañas' : 'Ninguna campaña coincide'} descripcion={campanas.length === 0 ? 'Revisa que el servidor tenga conexión con Centinela.' : undefined} />
+        ) : (
+          <div className="overflow-x-auto border border-slate-700 rounded-xl">
+            <table className="w-full text-left text-sm text-slate-300">
+              <thead className="bg-slate-700/60 text-slate-300 text-xs">
                 <tr>
-                  <td colSpan="2" className="px-6 py-8 text-center text-slate-500 italic">
-                    No hay campañas registradas.
-                  </td>
+                  <th scope="col" className="px-4 py-3 font-medium">Campaña</th>
+                  <th scope="col" className="px-4 py-3 font-medium text-right">Sin cerrar</th>
+                  <th scope="col" className="px-4 py-3 font-medium text-right">Tickets</th>
                 </tr>
-              ) : (
-                campanas.map((camp, idx) => (
-                  <tr key={idx} className="hover:bg-slate-700/50 transition-colors">
-                    <td className="px-6 py-4 font-bold text-white">{camp}</td>
-                    <td className="px-6 py-4 text-center">
-                      <button 
-                        onClick={() => handleEliminar(camp)}
-                        className="px-3 py-1.5 bg-red-600/20 text-red-400 hover:bg-red-600 hover:text-white rounded-lg font-semibold text-xs transition-colors border border-red-500/30"
-                      >
-                        Eliminar
-                      </button>
-                    </td>
+              </thead>
+              <tbody className="divide-y divide-slate-700 tabular-nums">
+                {filas.map(f => (
+                  <tr key={f.nombre}>
+                    <td className="px-4 py-3 font-medium text-white">{f.nombre}</td>
+                    <td className={`px-4 py-3 text-right ${f.abiertos > 0 ? 'text-slate-100' : 'text-slate-500'}`}>{f.abiertos}</td>
+                    <td className={`px-4 py-3 text-right ${f.total > 0 ? 'text-slate-100' : 'text-slate-500'}`}>{f.total}</td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

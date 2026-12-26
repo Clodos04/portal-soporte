@@ -113,15 +113,15 @@ describe('exportarCSV: contenido de las celdas', () => {
     assert.deepEqual(await celdasExportadas(valores), valores);
   });
 
-  // ERROR REAL: Excel convierte en número una celda que solo tiene dígitos (aunque vaya entre comillas) y borra
-  // los ceros a la izquierda. Los folios de los días 1 al 9 empiezan con 0 (DDMMAA + consecutivo), así que al
-  // abrir la exportación en Excel el folio 09112604 aparece como 9112604.
-  test('un folio con cero inicial («09112604») debe llegar a Excel como texto', {
-    todo: 'el CSV escribe 09112604 tal cual y Excel lo muestra como 9112604'
-  }, async () => {
+  // Excel convierte en número una celda que solo tiene dígitos (aunque vaya entre comillas) y borra
+  // los ceros a la izquierda. Los folios de los días 1 al 9 empiezan con 0 (DDMMAA + consecutivo), así que se
+  // exportan como ="09112604", que Excel muestra completo.
+  test('un folio con cero inicial («09112604») llega a Excel como texto', async () => {
     const [celda] = await celdasExportadas(['09112604']);
     assert.match(celda, /09112604/, 'el folio debe seguir completo');
     assert.doesNotMatch(celda, /^\d+$/, 'una celda de solo dígitos la convierte Excel en número y pierde el 0 inicial');
+    assert.equal(celda, '="09112604"');
+    assert.deepEqual(await celdasExportadas(['16102601', '0', '0.5', '="09"&A1']), ['16102601', '0', '0.5', '\'="09"&A1'], 'lo demás no cambia y una fórmula escrita por alguien sigue neutralizada');
   });
 });
 

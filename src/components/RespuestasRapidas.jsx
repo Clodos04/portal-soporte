@@ -20,7 +20,7 @@ const TOUCHPOINT_GENERAL = [
 ];
 const TOUCHPOINT_POR_SUBCATEGORIA = [
   { clave: 'AUDIO', textos: [
-    'Revisemos el audio paso a paso: 1) en Windows abre Configuración > Sonido, 2) en Entrada y en Salida elige tu diadema como dispositivo predeterminado, 3) confirma que no esté en silencio ni con el volumen al mínimo. Dime si se escucha y si el micrófono muestra movimiento al hablar.',
+    'Revisemos el audio paso a paso: 1) confirma que la diadema esté bien conectada, 2) revisa que el botón de silencio del cable no esté activado, 3) sube el volumen desde el control del cable. Dime si ya se escucha y si el cliente te oye.',
     'Vamos a reconectar la diadema: 1) desconéctala, 2) espera 5 segundos, 3) conéctala en otro puerto USB del CPU, 4) cierra y vuelve a abrir Touchpoint. ¿Ya la reconoce?',
     'Cuando Touchpoint abra, el navegador debe pedir permiso para usar el micrófono: elige «Permitir». Si ya lo habías bloqueado, haz clic en el candado junto a la dirección, activa el micrófono y recarga la página. ¿Te funcionó?'
   ] },

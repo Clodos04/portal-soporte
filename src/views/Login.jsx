@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import logoContactus from '../assets/logo.png';
 
-function Login({ onLogin }) {
+function Login({ onLogin, isDarkMode = true }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -21,8 +21,7 @@ function Login({ onLogin }) {
       const data = await response.json();
 
       if (response.ok && (data.success || data.user)) {
-        const usuarioValido = data.user || data;
-        onLogin(usuarioValido.username, passToSend);
+        onLogin(data.user || data);
       } else {
         setError(data.error || 'Usuario o contraseña incorrectos.');
       }
@@ -50,7 +49,7 @@ function Login({ onLogin }) {
           <img
             src={logoContactus}
             alt="Contactus Contact Center"
-            className="h-9 w-auto object-contain brightness-0 invert mb-6"
+            className={`logo h-9 w-auto object-contain mb-6 ${isDarkMode ? 'brightness-0 invert' : ''}`}
           />
           <h1 className="text-2xl font-semibold text-white tracking-tight">Inicia sesión en CTI</h1>
           <p className="text-sm text-slate-400 mt-1.5">Clodos TI Assist · Soporte técnico y control de infraestructura</p>

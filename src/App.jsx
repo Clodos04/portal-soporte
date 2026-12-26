@@ -3,7 +3,8 @@ import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import Header from './components/Header';
 import Menu from './components/Menu';
 import ColumnCustomizerModal from './components/ColumnCustomizerModal';
-import NotesModal from './components/NotesModal';
+import useColumnas from './hooks/useColumnas';
+import { NOMBRE_COLUMNA } from './utils/columnas';
 import EditarSolicitudModal from './components/EditarSolicitudModal';
 
 import Login from './views/Login';
@@ -15,7 +16,9 @@ import AlertaIncidenteMasivo from './components/AlertaIncidenteMasivo';
 import AlertaUrgentesFueraHorario from './components/AlertaUrgentesFueraHorario';
 
 import Buscador from './components/Buscador';
-import { EsqueletoPanel } from './components/Estados';
+import { EsqueletoPanel, EstadoVacio } from './components/Estados';
+import ZonaSegura from './components/ZonaSegura';
+import { CloudOff } from 'lucide-react';
 
 // Pantallas que no se usan al entrar: se descargan solo cuando alguien las abre
 const AdminReportesView = lazy(() => import('./views/AdminReportesView'));
@@ -45,16 +48,17 @@ import { slaCambio } from './utils/claveSla';
 function App() {
   const { avisar, confirmar, pedirClave } = useAvisos();
   const [isLoggedIn, setIsLoggedIn] = useState(false); 
+  // true mientras se pregunta si ya había una sesión abierta: así no se ve el login por un instante al recargar
+  const [restaurando, setRestaurando] = useState(true);
   const [user, setUser] = useState(null); 
   const [currentView, setCurrentView] = useState('inicio'); 
 
   const [isColumnCustomizerOpen, setIsColumnCustomizerOpen] = useState(false);
-  const [isNotesModalOpen, setIsNotesModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   
-  const [folioActivo, setFolioActivo] = useState(null);
   const [folioChatActivo, setFolioChatActivo] = useState(null); 
   const [ticketEnEdicion, setTicketEnEdicion] = useState(null);
+  const [cerrarAlEditar, setCerrarAlEditar] = useState(false); // «Cerrar ticket» del chat abre la ventana con el estado ya en Cerrado
   const [ticketParaEncuesta, setTicketParaEncuesta] = useState(null);
 
   const [categoriaParaSubcategorias, setCategoriaParaSubcategorias] = useState(null);
@@ -65,7 +69,7 @@ function App() {
   const { isDarkMode, toggleTheme } = useTema();
   const { alertaVisual, notificaciones, reproducirAlerta, marcarLeidas, limpiarNotificaciones } = useNotificaciones();
   const {
-    tickets, setTickets, usuarios, setUsuarios, grupos, setGrupos, campanas, setCampanas,
+    tickets, setTickets, usuarios, setUsuarios, grupos, setGrupos, campanas, cargando, errorCarga, reintentarCarga, recargarTickets,
     categorias, setCategorias, estadisticasEncuestas, setEstadisticasEncuestas, senalChat, enVivo, historial
   } = useDatosPortal({ isLoggedIn, user, reproducirAlerta });
   useAlertasSla({ isLoggedIn, user, tickets, categorias, reproducirAlerta });
@@ -130,6 +134,7 @@ function App() {
     const encontrado = tickets.find(t => String(t.folio) === String(folioTicketPendiente));
     if (encontrado) {
       setTicketEnEdicion(encontrado);
+      setCerrarAlEditar(false);
       setIsEditModalOpen(true);
       setFolioTicketPendiente(null);
     } else if (tickets.length > 0) {
@@ -137,90 +142,81 @@ function App() {
     }
   }, [folioTicketPendiente, tickets]);
 
-  const columnLabels = {
-    tecnico: 'Técnico', creador: 'Creado por', asunto: 'Asunto', descripcion: 'Descripción',
-    campana: 'Campaña', fecha: 'Fecha', grupo: 'Grupo', categoria: 'Categoría', subcategoria: 'Subcategoría'
+  // Las pantallas que muestran tickets esperan la primera carga; así no aparecen ceros ni «sin solicitudes» por un momento
+  const esperandoTickets = cargando && ['inicio', 'solicitudes', 'admin-reportes', 'centinela-detalles', 'encuesta-ti'].includes(currentView);
+
+  const columnas = useColumnas(user);
+
+  // El servidor manda los mismos datos al entrar y al restaurar la sesión
+  const iniciarSesion = (datos) => {
+    const esAdmin = String(datos.nivel || '').toUpperCase().includes('ADMIN');
+    setUser({
+      name: datos.name || `${datos.nombre || ''} ${datos.paterno || ''}`.trim() || datos.username,
+      role: esAdmin ? 'support' : 'client',
+      nivel: esAdmin ? 'ADMINISTRADOR' : 'CLIENTE',
+      username: datos.username,
+      gruposAsignados: listaDeGrupos(datos.gruposAsignados),
+      campana: datos.campana || '*111'
+    });
+    setIsLoggedIn(true);
   };
-
-  const [activeColumns, setActiveColumns] = useState(['tecnico', 'creador', 'asunto', 'fecha', 'grupo']);
-  const [availableColumns, setAvailableColumns] = useState(['descripcion', 'campana', 'categoria', 'subcategoria']);
-
 
   // Restaurar la sesión (cookie httpOnly) al recargar la página
   useEffect(() => {
     fetch('/api/me')
       .then(res => (res.ok ? res.json() : null))
-      .then(data => {
-        if (data && data.user) {
-          setUser({
-            name: data.user.name || data.user.username,
-            role: data.user.role,
-            nivel: data.user.nivel,
-            username: data.user.username,
-            gruposAsignados: listaDeGrupos(data.user.gruposAsignados),
-            campana: data.user.campana || '*111'
-          });
-          setIsLoggedIn(true);
-        }
-      })
-      .catch(() => {});
+      .then(data => { if (data && data.user) iniciarSesion(data.user); })
+      .catch(() => {})
+      .finally(() => setRestaurando(false));
   }, []);
+
+  const cerrarSesion = () => {
+    fetch('/api/logout', { method: 'POST' }).catch(() => {});
+    setIsLoggedIn(false);
+    setUser(null);
+    // Nada de esta sesión queda abierto para la siguiente persona que use el equipo (los datos los vacía useDatosPortal)
+    setCurrentView('inicio');
+    setFolioChatActivo(null);
+    setIsEditModalOpen(false);
+    setTicketEnEdicion(null);
+    setTicketParaEncuesta(null);
+    setCategoriaParaSubcategorias(null);
+    setFiltroSolicitudesInicial(null);
+    setBuscadorAbierto(false);
+    limpiarNotificaciones();
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  };
+
+  // Pide un cambio al servidor. Devuelve { ok, datos }; si falla avisa el motivo y no hace falta más.
+  const pedirCambio = async (url, metodo, cuerpo, mensajeError) => {
+    try {
+      const res = await fetch(url, {
+        method: metodo,
+        ...(cuerpo ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) } : {})
+      });
+      const datos = await res.json().catch(() => ({}));
+      if (res.ok) return { ok: true, datos };
+      avisar(datos.error || mensajeError, 'error');
+    } catch (err) {
+      console.error(mensajeError, err);
+      avisar(`${mensajeError} Revisa tu conexión.`, 'error');
+    }
+    return { ok: false, datos: {} };
+  };
 
   const handleTomarTicket = async (folio) => {
     const nombreTecnico = user?.name || 'Soporte Técnico';
-    const ticketActual = tickets.find(t => String(t.folio) === String(folio));
-    if (!ticketActual) return;
-
-    const limpiarFechaMySQL = (fechaStr) => {
-      if (!fechaStr) return null;
-      if (String(fechaStr).includes('T')) {
-        const d = new Date(fechaStr);
-        if (!isNaN(d.getTime())) {
-          return d.toISOString().slice(0, 19).replace('T', ' ');
-        }
-      }
-      return fechaStr;
-    };
-
-    const ticketLimpioParaGuardar = {
-      ...ticketActual,
-      tecnico: nombreTecnico,
-      estatus: 'En Proceso',
-      colorEstatus: 'bg-orange-500',
-      created_at: limpiarFechaMySQL(ticketActual.created_at),
-      updated_at: new Date().toISOString().slice(0, 19).replace('T', ' ')
-    };
-
-    try {
-      const resPut = await fetch(`/api/tickets/${folio}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(ticketLimpioParaGuardar)
-      });
-
-      if (!resPut.ok) {
-        const errorText = await resPut.text();
-        console.error('El servidor rechazó la actualización del ticket:', errorText);
-        return;
-      }
-
-      const horaActual = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          folio: folio,
-          remitente: 'Sistema',
-          texto: `El técnico ${nombrePresentable(nombreTecnico)} ha tomado tu solicitud y se encuentra en camino a tu posición.`,
-          hora: horaActual
-        })
-      });
-
-      setTickets(tickets.map(t => String(t.folio) === String(folio) ? ticketLimpioParaGuardar : t));
-      reproducirAlerta(`Has tomado el ticket #${folio}`);
-    } catch (error) {
-      console.error('Error al tomar ticket:', error);
-    }
+    const cambios = { tecnico: nombreTecnico, estatus: 'En Proceso', colorEstatus: 'bg-orange-500' };
+    // «tomar» hace que el servidor lo rechace si otro técnico se adelantó
+    const { ok } = await pedirCambio(`/api/tickets/${encodeURIComponent(folio)}`, 'PUT', { ...cambios, tomar: true }, `No se pudo tomar el ticket #${folio}.`);
+    if (!ok) return;
+    setTickets(prev => prev.map(t => (String(t.folio) === String(folio) ? { ...t, ...cambios } : t)));
+    reproducirAlerta(`Has tomado el ticket #${folio}`);
+    await pedirCambio('/api/chat', 'POST', {
+      folio,
+      remitente: 'Sistema',
+      texto: `El técnico ${nombrePresentable(nombreTecnico)} ha tomado tu solicitud y se encuentra en camino a tu posición.`
+    }, 'Tomaste el ticket, pero no se pudo avisar por el chat.');
   };
 
   // Devuelve true si el cambio se guardó. Si cambia o agrega algún SLA, antes pide la clave de SLA.
@@ -254,78 +250,72 @@ function App() {
     return acc;
   }, {});
 
-  const handleAgregarGrupo = (nuevoGrupo) => {
-    if (grupos.includes(nuevoGrupo)) return;
-    fetch('/api/grupos', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nombre: nuevoGrupo })
-    }).then(() => setGrupos([...grupos, nuevoGrupo]));
+  // Devuelven true si el servidor lo guardó
+  const handleAgregarGrupo = async (nuevoGrupo) => {
+    const { ok } = await pedirCambio('/api/grupos', 'POST', { nombre: nuevoGrupo }, 'No se pudo agregar el grupo.');
+    if (ok) setGrupos(prev => [...prev, nuevoGrupo]);
+    return ok;
   };
 
-  const handleEliminarGrupo = (grupoAEliminar) => {
-    fetch(`/api/grupos/${encodeURIComponent(grupoAEliminar)}`, { method: 'DELETE' })
-    .then(() => setGrupos(grupos.filter(g => g !== grupoAEliminar)));
+  const handleEliminarGrupo = async (grupoAEliminar) => {
+    const { ok } = await pedirCambio(`/api/grupos/${encodeURIComponent(grupoAEliminar)}`, 'DELETE', null, 'No se pudo eliminar el grupo.');
+    if (ok) setGrupos(prev => prev.filter(g => g !== grupoAEliminar));
+    return ok;
   };
 
-  const guardarNuevaNota = (folio, textoNota) => {
-    const autorNota = user?.name || 'Usuario';
-    const nuevaNota = { fecha: new Date().toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }), autor: autorNota, texto: textoNota };
-    setTickets(tickets.map(t => t.folio === folio ? { ...t, notas: [...t.notas, nuevaNota] } : t));
-  };
-
-  // CORREGIDO: Si el asistente ya lo guardó en BD, no repetir POST y usar el folio oficial DDMMYYNN
-  const handleAgregarTicket = (nuevoTicket) => {
+  // Devuelve true si la solicitud quedó creada; si no, el formulario conserva lo escrito.
+  const handleAgregarTicket = async (nuevoTicket) => {
+    // El asistente guiado ya la guardó: solo falta mostrarla con su folio oficial
     if (nuevoTicket.yaGuardadoEnBD) {
       const copiaLimpia = { ...nuevoTicket };
       delete copiaLimpia.yaGuardadoEnBD;
       setTickets(prev => [copiaLimpia, ...prev.filter(t => t.folio !== copiaLimpia.folio)]);
-      setFolioChatActivo(copiaLimpia.folio);
-      setCurrentView('live-chat');
-      return;
+      abrirChat(copiaLimpia.folio);
+      return true;
     }
 
     const { archivo, ...ticketSinArchivo } = nuevoTicket; // el archivo se sube aparte, tras crear el folio
-    fetch('/api/tickets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(ticketSinArchivo)
-    })
-    .then(res => res.json())
-    .then(async (data) => {
-      const folioFinal = data.folio || nuevoTicket.folio;
-      if (archivo && data.folio) {
-        const subida = await subirAdjunto(data.folio, archivo);
-        if (!subida.ok) avisar(`El ticket se creó, pero el archivo no se adjuntó: ${subida.error}`, 'error');
-      }
-      const ticketConFolioOficial = { ...ticketSinArchivo, folio: folioFinal, id: data.id, ...(data.fueraDeHorario ? { estatus: 'Cerrado', colorEstatus: 'bg-red-600' } : {}) };
-      setTickets(prev => [ticketConFolioOficial, ...prev]);
-      setFolioChatActivo(folioFinal);
-      setCurrentView('live-chat'); 
-    });
+    const { ok, datos } = await pedirCambio('/api/tickets', 'POST', ticketSinArchivo, 'No se pudo guardar la solicitud. Lo que escribiste sigue aquí.');
+    if (!ok) return false;
+    const folioFinal = datos.folio || nuevoTicket.folio;
+    if (archivo && datos.folio) {
+      const subida = await subirAdjunto(datos.folio, archivo);
+      if (!subida.ok) avisar(`El ticket se creó, pero el archivo no se adjuntó: ${subida.error}`, 'error');
+    }
+    const ticketConFolioOficial = { ...ticketSinArchivo, folio: folioFinal, id: datos.id, ...(datos.fueraDeHorario ? { estatus: 'Cerrado', colorEstatus: 'bg-red-600' } : {}) };
+    setTickets(prev => [ticketConFolioOficial, ...prev.filter(t => String(t.folio) !== String(folioFinal))]);
+    abrirChat(folioFinal);
+    return true;
+  };
+
+  const abrirChat = (folio) => {
+    setFolioChatActivo(folio);
+    setCurrentView('live-chat');
+  };
+
+  const abrirTicket = (ticket, { cerrar = false } = {}) => {
+    setTicketEnEdicion(ticket);
+    setCerrarAlEditar(cerrar);
+    setIsEditModalOpen(true);
+  };
+
+  const calificarTicket = (ticket) => {
+    setTicketParaEncuesta(ticket && ticket.folio ? ticket : null);
+    setCurrentView('encuesta-ti');
   };
 
   const handleCambiarEstatusTablero = async (ticket, nuevoEstatus) => {
     if (nuevoEstatus === 'Cerrado' && !(await confirmar(`¿Cerrar el ticket #${ticket.folio}? Se registrará en el historial de cambios.`, { textoConfirmar: 'Cerrar ticket', peligro: false }))) return;
     const colorEstatus = nuevoEstatus === 'En Proceso' ? 'bg-orange-500' : nuevoEstatus === 'Cerrado' ? 'bg-red-500' : 'bg-green-500';
-    const anterior = tickets;
-    setTickets(prev => prev.map(t => (t.folio === ticket.folio ? { ...t, estatus: nuevoEstatus, colorEstatus } : t)));
-    try {
-      const res = await fetch(`/api/tickets/${ticket.folio}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ estatus: nuevoEstatus, colorEstatus })
-      });
-      if (!res.ok) throw new Error('El servidor rechazó el cambio');
-      avisar(`Ticket #${ticket.folio} movido a ${nuevoEstatus}`, 'exito');
-    } catch (error) {
-      setTickets(anterior);
-      avisar('No se pudo cambiar el estatus. Se restauró el valor anterior.', 'error');
-    }
+    const cambiar = (datos) => setTickets(prev => prev.map(t => (t.folio === ticket.folio ? { ...t, ...datos } : t)));
+    cambiar({ estatus: nuevoEstatus, colorEstatus });
+    const { ok } = await pedirCambio(`/api/tickets/${encodeURIComponent(ticket.folio)}`, 'PUT', { estatus: nuevoEstatus, colorEstatus }, 'No se pudo cambiar el estado; sigue como estaba.');
+    if (ok) avisar(`Ticket #${ticket.folio} movido a «${nuevoEstatus === 'En Proceso' ? 'En proceso' : nuevoEstatus}»`, 'exito');
+    else cambiar({ estatus: ticket.estatus, colorEstatus: ticket.colorEstatus });
   };
 
   const handleActualizarTicket = (ticketActualizado) => {
-    setTickets(tickets.map(t => t.folio === ticketActualizado.folio ? ticketActualizado : t));
+    setTickets(prev => prev.map(t => (t.folio === ticketActualizado.folio ? ticketActualizado : t)));
     setIsEditModalOpen(false);
     setTicketEnEdicion(null);
   };
@@ -347,95 +337,44 @@ function App() {
     }
   };
 
-  const handleLogin = async (username, password) => {
-    try {
-      const response = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password })
-      });
-
-      const data = await response.json();
-      const usuarioEncontrado = data.user || (data.success ? data : null);
-
-      if (!response.ok || !usuarioEncontrado) return false;
-
-      const nivel = (usuarioEncontrado.nivel || '').toUpperCase();
-      const esAdmin = nivel.includes('ADMIN');
-       
-      setUser({
-        name: `${usuarioEncontrado.nombre || ''} ${usuarioEncontrado.paterno || ''}`.trim() || usuarioEncontrado.username,
-        role: esAdmin ? 'support' : 'client',
-        nivel: esAdmin ? 'ADMINISTRADOR' : 'CLIENTE',
-        username: usuarioEncontrado.username,
-        gruposAsignados: listaDeGrupos(usuarioEncontrado.gruposAsignados),
-        campana: usuarioEncontrado.campana || '*111'
-      });
-       
-      setIsLoggedIn(true);
-      return true;
-    } catch (error) {
-      console.error('Error al iniciar sesión:', error);
-      return false;
-    }
-  };
+  if (restaurando) return <div className="min-h-screen bg-slate-900" role="status" aria-label="Cargando el portal" />;
 
   if (!isLoggedIn) {
-    return (
-      <div className={!isDarkMode ? 'light-mode' : ''}>
-        <Login onLogin={handleLogin} />
-      </div>
-    );
+    return <Login onLogin={iniciarSesion} isDarkMode={isDarkMode} />;
   }
 
   return (
-    <div className={`${!isDarkMode ? 'light-mode' : ''} min-h-screen flex bg-slate-900 font-sans text-slate-200 relative`}>
+    <div className="min-h-screen flex bg-slate-900 font-sans text-slate-200 relative">
       {alertaVisual && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-800 border border-indigo-500/50 text-slate-100 px-5 py-4 rounded-2xl shadow-2xl flex items-center space-x-3 animate-aviso">
-                    <div>
-            <p className="text-xs font-medium text-indigo-400">Clodos TI Assist (CTI)</p>
-            <p className="text-sm font-medium">{alertaVisual}</p>
-          </div>
+        <div role="status" className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 max-w-[calc(100vw-2rem)] z-50 bg-slate-800 border border-indigo-500/50 text-slate-100 px-5 py-4 rounded-2xl shadow-2xl animate-aviso">
+          <p className="text-xs font-medium text-indigo-400">Clodos TI Assist (CTI)</p>
+          <p className="text-sm font-medium">{alertaVisual}</p>
         </div>
       )}
 
       {isColumnCustomizerOpen && (
         <ColumnCustomizerModal 
-          activeColumns={activeColumns}
-          availableColumns={availableColumns}
-          columnLabels={columnLabels}
+          activeColumns={columnas.visibles}
+          availableColumns={columnas.ocultas}
+          columnLabels={NOMBRE_COLUMNA}
           onClose={() => setIsColumnCustomizerOpen(false)}
-          onSave={(newActive, newAvailable) => {
-            setActiveColumns(newActive);
-            setAvailableColumns(newAvailable);
-            setIsColumnCustomizerOpen(false);
-          }}
-        />
-      )}
-
-      {isNotesModalOpen && (
-        <NotesModal 
-          folio={folioActivo}
-          ticket={tickets.find(t => t.folio === folioActivo)}
-          onClose={() => { setIsNotesModalOpen(false); setFolioActivo(null); }}
-          onSaveNote={guardarNuevaNota}
+          onSave={(nuevas) => { columnas.guardar(nuevas); setIsColumnCustomizerOpen(false); }}
         />
       )}
 
       {isEditModalOpen && ticketEnEdicion && (
         <EditarSolicitudModal 
+          key={ticketEnEdicion.folio}
           ticket={ticketEnEdicion}
+          tickets={tickets}
+          cerrarAlAbrir={cerrarAlEditar}
           user={user} 
-          usuarios={usuarios}
           grupos={grupos}
           usuariosPorGrupo={usuariosPorGrupo}
           categorias={categorias}
           onClose={() => { setIsEditModalOpen(false); setTicketEnEdicion(null); }}
           onActualizar={handleActualizarTicket}
-          onAbrirChat={(folio) => {
-            setFolioChatActivo(folio);
-            setCurrentView('live-chat');
-          }}
+          onAbrirChat={abrirChat}
         />
       )}
 
@@ -466,13 +405,7 @@ function App() {
           onLimpiarNotificaciones={limpiarNotificaciones}
           
         user={user} 
-        onLogout={() => {
-          fetch('/api/logout', { method: 'POST' }).catch(() => {});
-          setIsLoggedIn(false);
-          setUser(null);
-          setCurrentView('inicio');
-          window.history.replaceState(null, '', window.location.pathname + window.location.search);
-        }} 
+        onLogout={cerrarSesion}
         isDarkMode={isDarkMode}
         onToggleTheme={toggleTheme}
       />
@@ -485,7 +418,14 @@ function App() {
           </>
         )}
         <div key={currentView} className="animate-entrada">
+        <ZonaSegura nombre="esta pantalla">
         <Suspense fallback={<EsqueletoPanel />}>
+        {errorCarga ? (
+          <div className="bg-slate-800 border border-slate-700 rounded-2xl">
+            <EstadoVacio icono={CloudOff} titulo="No se pudieron cargar las solicitudes" descripcion="Revisa tu conexión a la red. Si el problema sigue, avisa a Soporte Técnico." accion="Reintentar" onAccion={reintentarCarga} />
+          </div>
+        ) : esperandoTickets ? <EsqueletoPanel /> : (
+        <>
         {currentView === 'inicio' && (
           <Dashboard 
             historial={historial}
@@ -496,12 +436,10 @@ function App() {
             grupos={grupos}
             estadisticasEncuestas={estadisticasEncuestas}
             onTomarTicket={handleTomarTicket}
-            onAbrirChat={(folio) => {
-              setFolioChatActivo(folio);
-              setCurrentView('live-chat');
-            }}
+            onAbrirChat={abrirChat}
             onIrANuevaSolicitud={() => setCurrentView('nueva-solicitud')} 
-            onIrAEncuesta={(ticket) => { setTicketParaEncuesta(ticket && ticket.folio ? ticket : null); setCurrentView('encuesta-ti'); }}
+            onIrAEncuesta={calificarTicket}
+            onAbrirTicket={abrirTicket}
             onIrABuzon={() => setCurrentView('buzon')}
           />
         )}
@@ -532,33 +470,26 @@ function App() {
             grupos={grupos}
             foliosNuevos={foliosNuevos}
             onCambiarEstatus={handleCambiarEstatusTablero}
+            onRecargar={recargarTickets}
             onFiltroConsumido={() => setFiltroSolicitudesInicial(null)}
             tickets={tickets}
             categorias={categorias}
-            activeColumns={activeColumns}
-            columnLabels={columnLabels}
+            activeColumns={columnas.visibles}
+            columnLabels={NOMBRE_COLUMNA}
             user={user}
             estadisticasEncuestas={estadisticasEncuestas}
             onOpenCustomizer={() => setIsColumnCustomizerOpen(true)}
             onNuevaSolicitud={() => setCurrentView('nueva-solicitud')}
-            onEditarTicket={(ticket) => { setTicketEnEdicion(ticket); setIsEditModalOpen(true); }}
-            onAbrirChat={(folio) => {
-              setFolioChatActivo(folio);
-              setCurrentView('live-chat');
-            }}
-            onIrAEncuestaSpecific={(ticket) => {
-              setTicketParaEncuesta(ticket);
-              setCurrentView('encuesta-ti');
-            }}
+            onEditarTicket={abrirTicket}
+            onAbrirChat={abrirChat}
+            onIrAEncuestaSpecific={calificarTicket}
           />
         )}
 
         {currentView === 'nueva-solicitud' && (
           <NuevaSolicitudView 
             user={user}
-            usuarios={usuarios}
             grupos={grupos}
-            campanas={campanas}
             usuariosPorGrupo={usuariosPorGrupo}
             categorias={categorias}
             onVolver={() => setCurrentView('solicitudes')} 
@@ -568,6 +499,7 @@ function App() {
 
         {currentView === 'live-chat' && (
           <LiveChatView 
+            key={folioChatActivo}
             folio={folioChatActivo} 
             user={user} 
             ticket={tickets.find(t => String(t.folio) === String(folioChatActivo))}
@@ -575,15 +507,15 @@ function App() {
             senalActualizacion={senalChat}
             onTomarTicket={handleTomarTicket}
             onFinalizarChat={() => setCurrentView('solicitudes')} 
-            onAbrirModalEdicion={(ticket) => {
-              setTicketEnEdicion(ticket);
-              setIsEditModalOpen(true);
-            }}
+            onAbrirTicket={abrirTicket}
+            onNuevaSolicitud={() => setCurrentView('nueva-solicitud')}
+            onCalificar={calificarTicket}
+            estadisticasEncuestas={estadisticasEncuestas}
           />
         )}
 
         {currentView === 'admin-grupos' && (
-          <AdminGruposView grupos={grupos} onAgregarGrupo={handleAgregarGrupo} onEliminarGrupo={handleEliminarGrupo} />
+          <AdminGruposView grupos={grupos} usuariosPorGrupo={usuariosPorGrupo} tickets={tickets} onAgregarGrupo={handleAgregarGrupo} onEliminarGrupo={handleEliminarGrupo} />
         )}
 
         {currentView === 'admin-asistente' && user?.role === 'support' && (
@@ -591,11 +523,11 @@ function App() {
         )}
 
         {currentView === 'admin-usuarios' && (
-          <AdminUsuariosView grupos={grupos} usuarios={usuarios} setUsuarios={setUsuarios} />
+          <AdminUsuariosView grupos={grupos} campanas={campanas} usuarios={usuarios} setUsuarios={setUsuarios} user={user} />
         )}
 
         {currentView === 'admin-campanas' && (
-          <AdminCampanasView campanas={campanas} setCampanas={setCampanas} />
+          <AdminCampanasView campanas={campanas} tickets={tickets} />
         )}
 
         {currentView === 'admin-categorias' && (
@@ -630,11 +562,14 @@ function App() {
         )}
 
         {currentView === 'centinela-detalles' && (
-          <CentinelaDetallesView tickets={tickets} onVolver={() => setCurrentView('admin-reportes')} onEditarTicket={(ticket) => { setTicketEnEdicion(ticket); setIsEditModalOpen(true); }} />
+          <CentinelaDetallesView tickets={tickets} onVolver={() => setCurrentView('admin-reportes')} onEditarTicket={abrirTicket} />
         )}
 
         {currentView === 'guia-tickets' && <GuiaTicketsView />}
+        </>
+        )}
         </Suspense>
+        </ZonaSegura>
         </div>
       </main>
       </div>
@@ -645,7 +580,7 @@ function App() {
         user={user}
         tickets={tickets}
         onIrAVista={(vista) => setCurrentView(vista)}
-        onAbrirTicket={(ticket) => { setTicketEnEdicion(ticket); setIsEditModalOpen(true); }}
+        onAbrirTicket={abrirTicket}
       />
     </div>
   );

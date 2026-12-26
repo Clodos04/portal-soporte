@@ -12,6 +12,8 @@ const escaparCelda = (valor) => {
   let texto = typeof valor === 'object' ? JSON.stringify(valor) : String(valor);
   // Evita que Excel interprete el texto como fórmula (inyección de fórmulas en CSV)
   if (/^[=+\-@\t\r]/.test(texto)) texto = `'${texto}`;
+  // Un folio como 09112604 se escribe ="09112604": así Excel lo deja como texto y no le quita el cero inicial
+  else if (/^0\d+$/.test(texto)) texto = `="${texto}"`;
   return /[",\n\r]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
 };
 

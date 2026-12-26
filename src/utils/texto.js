@@ -51,3 +51,23 @@ export const perteneceAGrupo = (ticket, nombreGrupo) => {
   if (grupo === 'CENTINELA' && ticket.tipo_solicitud === 'CENTINELA') return true;
   return normalizarTexto(ticket.grupo) === grupo;
 };
+
+// Categorías, subcategorías y grupos se guardan en mayúsculas y sin acentos ("SOPORTE TECNICO"); para mostrarlos se
+// escriben como texto normal ("Soporte técnico"). Las campañas no pasan por aquí: son nombres propios.
+const SIGLAS = new Set(['TI', 'USB', 'PC', 'CPU', 'VPN', 'IP', 'SLA', 'BIT', 'CTI', 'RH', 'HDMI', 'VGA', 'CRM', 'SMS', 'IVR', 'UPS', 'TV']);
+const NOMBRES_PROPIOS = { touchpoint: 'Touchpoint', centinela: 'Centinela', windows: 'Windows', excel: 'Excel', outlook: 'Outlook', chrome: 'Chrome', edge: 'Edge' };
+const CON_ACENTO = {
+  tecnico: 'técnico', tecnica: 'técnica', telefonia: 'telefonía', estadistico: 'estadístico', conexion: 'conexión', desconexion: 'desconexión',
+  microfono: 'micrófono', unica: 'única', unico: 'único', critico: 'crítico', critica: 'crítica', administracion: 'administración', electrico: 'eléctrico',
+  electrica: 'eléctrica', fisico: 'físico', informacion: 'información', sesion: 'sesión', configuracion: 'configuración', contrasena: 'contraseña', camara: 'cámara', periferico: 'periférico', perifericos: 'periféricos'
+};
+export const textoDeCatalogo = (valor = '') => {
+  const texto = String(valor ?? '').trim();
+  if (!texto || texto !== texto.toUpperCase()) return texto;
+  const palabras = texto.replace(/[\p{L}\p{N}]+/gu, (p) => {
+    if (SIGLAS.has(p) || /\d/.test(p)) return p;
+    const minuscula = p.toLowerCase();
+    return NOMBRES_PROPIOS[minuscula] || CON_ACENTO[minuscula] || minuscula;
+  });
+  return palabras.replace(/\p{L}/u, (letra) => letra.toUpperCase());
+};

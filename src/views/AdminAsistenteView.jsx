@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, BarChart3, MessageSquareText, ImagePlus, Trash2, Plus, Save, Copy, Download, FlaskConical, Search, Send, RotateCcw } from 'lucide-react';
+import { BarChart3, MessageSquareText, ImagePlus, Trash2, Plus, Save, Copy, Download, FlaskConical, Search, Send, RotateCcw, Moon } from 'lucide-react';
 import { EstadoVacio } from '../components/Estados';
 import { useAvisos } from '../components/Avisos';
+import Encabezado from '../components/Encabezado';
+import { nombrePresentable, textoDeCatalogo } from '../utils/texto';
+import { fechaLegible } from '../utils/fechas';
 
 // Administración del asistente del chat: qué tan bien funcionan sus consejos y edición de los textos (con imagen opcional).
 
@@ -89,11 +92,13 @@ function Resultados({ onCrearDesdeTexto }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Periodo">
-        {[[7, '7 días'], [30, '30 días'], [90, '90 días'], [0, 'Todo']].map(([v, t]) => (
-          <button key={v} role="tab" aria-selected={dias === v} onClick={() => setDias(v)}
-            className={`px-3 py-1.5 rounded-lg text-sm border cursor-pointer transition-colors ${dias === v ? 'bg-slate-700 border-slate-500 text-white' : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'}`}>{t}</button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label="Periodo">
+          {[[7, '7 días'], [30, '30 días'], [90, '90 días'], [0, 'Todo']].map(([v, t]) => (
+            <button key={v} type="button" aria-pressed={dias === v} onClick={() => setDias(v)}
+              className={`px-3 py-1.5 rounded-md text-sm font-medium cursor-pointer transition-colors ${dias === v ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-100'}`}>{t}</button>
+          ))}
+        </div>
         {resumen.total > 0 && (
           <button onClick={exportar} className="ml-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm border bg-slate-800 border-slate-700 text-slate-300 hover:text-white cursor-pointer"><Download size={14} /> Exportar CSV</button>
         )}
@@ -101,7 +106,7 @@ function Resultados({ onCrearDesdeTexto }) {
 
       {fueraHorario > 0 && (
         <p className="text-sm text-slate-300 bg-slate-800 border border-slate-700 rounded-xl px-4 py-3">
-          🌙 <strong className="text-white tabular-nums">{fueraHorario}</strong> {fueraHorario === 1 ? 'solicitud se cerró sola' : 'solicitudes se cerraron solas'} por crearse fuera del horario de atención en este periodo.
+          <Moon size={16} strokeWidth={1.75} className="inline-block align-[-3px] mr-1.5 text-slate-400" aria-hidden="true" /><strong className="text-white tabular-nums">{fueraHorario}</strong> {fueraHorario === 1 ? 'solicitud se cerró sola' : 'solicitudes se cerraron solas'} por crearse fuera del horario de atención en este periodo.
         </p>
       )}
 
@@ -113,10 +118,10 @@ function Resultados({ onCrearDesdeTexto }) {
             {cerradosHorario.map(t => (
               <li key={t.folio} className="py-2 text-sm text-slate-200 flex flex-wrap gap-x-4 gap-y-1">
                 <span className="tabular-nums text-slate-400">#{t.folio}</span>
-                <span>{t.creador || 'Sin nombre'}</span>
+                <span>{nombrePresentable(t.creador) || 'Sin nombre'}</span>
                 <span className="text-slate-400">{[t.campana, t.equipo].filter(Boolean).join(' · ')}</span>
-                <span className="text-slate-400">{[t.categoria, t.subcategoria].filter(Boolean).join(' · ')}</span>
-                <span className="text-slate-400 tabular-nums ml-auto">{String(t.created_at || '').replace('T', ' ').slice(0, 16)}</span>
+                <span className="text-slate-400">{[t.categoria, t.subcategoria].filter(Boolean).map(textoDeCatalogo).join(' · ')}</span>
+                <span className="text-slate-400 tabular-nums ml-auto">{fechaLegible(t.created_at, { hora: true })}</span>
               </li>
             ))}
           </ul>
@@ -146,7 +151,7 @@ function Resultados({ onCrearDesdeTexto }) {
                 <tbody>
                   {porSubcategoria.map(f => (
                     <tr key={`${f.categoria}|${f.subcategoria}`} className="border-t border-slate-700/60">
-                      <td className="py-2 pr-3 text-slate-200">{f.categoria} · {f.subcategoria}</td>
+                      <td className="py-2 pr-3 text-slate-200">{textoDeCatalogo(f.categoria)} · {textoDeCatalogo(f.subcategoria)}</td>
                       <td className="py-2 pr-3 text-right tabular-nums">{f.total}</td>
                       <td className="py-2 pr-3 text-right tabular-nums text-emerald-400">{pct(f.resueltos, f.total)}%</td>
                       <td className="py-2"><Barra r={f.resueltos} e={f.escalados} t={f.total} /></td>
@@ -188,7 +193,7 @@ function Resultados({ onCrearDesdeTexto }) {
                 {reincidentes.map(r => (
                   <li key={`${r.equipo}|${r.subcategoria}`} className="py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
                     <span className="font-medium text-slate-100">{r.equipo}</span>
-                    <span className="text-slate-300">{[r.categoria, r.subcategoria].filter(Boolean).join(' · ')}</span>
+                    <span className="text-slate-300">{[r.categoria, r.subcategoria].filter(Boolean).map(textoDeCatalogo).join(' · ')}</span>
                     <span className="text-xs text-slate-400">último folio #{r.ultimo}</span>
                     <span className="ml-auto px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 text-xs tabular-nums">{r.veces} veces</span>
                   </li>
@@ -253,7 +258,7 @@ function SinCoincidencia({ dias, onCrear }) {
           <li key={f.texto} className="py-2.5 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
             <div className="flex-1 min-w-0">
               <p className="text-sm text-slate-200 break-words">“{f.texto}”</p>
-              <p className="text-xs text-slate-400">{[f.categoria, f.subcategoria].filter(Boolean).join(' · ') || 'Sin categoría'}</p>
+              <p className="text-xs text-slate-400">{[f.categoria, f.subcategoria].filter(Boolean).map(textoDeCatalogo).join(' · ') || 'Sin categoría'}</p>
             </div>
             <span className="text-xs text-slate-400 tabular-nums shrink-0">{f.veces} {f.veces === 1 ? 'vez' : 'veces'}</span>
             <div className="flex items-center gap-2 shrink-0">
@@ -731,14 +736,11 @@ function AdminAsistenteView() {
   const crearDesdeTexto = (t) => { setPrefill(t); setPestana('consejos'); };
   return (
     <div className="animate-fade-in max-w-5xl mx-auto space-y-5 text-slate-200">
-      <div className="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-lg">
-        <h1 className="text-2xl font-semibold text-white tracking-tight flex items-center gap-2"><Bot size={22} strokeWidth={1.75} /> Asistente del chat</h1>
-        <p className="text-slate-400 text-sm mt-1">Mide qué consejos resuelven los problemas sin visita del técnico y edita los textos que ve el agente, con imagen opcional.</p>
-      </div>
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Secciones del asistente">
+      <Encabezado titulo="Asistente del chat" descripcion="Qué consejos resuelven el problema sin que vaya un técnico, y los textos que ven las personas." />
+      <div className="flex sm:inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label="Secciones del asistente">
         {[['resultados', 'Resultados'], ['consejos', 'Consejos'], ['simulador', 'Simulador'], ['ajustes', 'Ajustes']].map(([id, t]) => (
-          <button key={id} role="tab" aria-selected={pestana === id} onClick={() => setPestana(id)}
-            className={`px-4 py-2 rounded-lg text-sm border cursor-pointer transition-colors ${pestana === id ? 'bg-slate-700 border-slate-500 text-white' : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'}`}>{t}</button>
+          <button key={id} type="button" aria-pressed={pestana === id} onClick={() => setPestana(id)}
+            className={`flex-1 px-2 sm:px-4 py-2 rounded-md text-sm font-medium cursor-pointer transition-colors ${pestana === id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-100'}`}>{t}</button>
         ))}
       </div>
       {pestana === 'resultados' && <Resultados onCrearDesdeTexto={crearDesdeTexto} />}

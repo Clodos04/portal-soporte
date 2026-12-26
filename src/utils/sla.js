@@ -85,3 +85,20 @@ export const calcularSLA = (ticket, categorias = [], ahora = new Date()) => {
 
   return { nivel, critico: porcentaje >= UMBRAL_CRITICO, transcurridoMin, limiteMin, restanteMin, porcentaje };
 };
+
+// Cómo se escribe y de qué color va el SLA de un ticket. Lo usan la lista, el tablero, la ventana del ticket y el inicio.
+const TONOS_SLA = {
+  bien: { texto: 'text-emerald-400', punto: 'bg-emerald-400', caja: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25' },
+  riesgo: { texto: 'text-amber-400', punto: 'bg-amber-400', caja: 'bg-amber-500/10 text-amber-400 border-amber-500/25' },
+  mal: { texto: 'text-red-400', punto: 'bg-red-400', caja: 'bg-red-500/10 text-red-400 border-red-500/25' },
+  neutro: { texto: 'text-slate-400', punto: 'bg-slate-500', caja: 'bg-slate-500/10 text-slate-400 border-slate-500/25' }
+};
+
+export const describirSla = (sla) => {
+  const con = (tono, mensaje) => ({ mensaje, ...TONOS_SLA[tono] });
+  if (sla.nivel === 'vencido') return con('mal', `Vencido hace ${formatearDuracion(-sla.restanteMin)}`);
+  if (sla.nivel === 'riesgo') return con('riesgo', `Vence en ${formatearDuracion(sla.restanteMin)}`);
+  if (sla.nivel === 'ok') return con('bien', `Vence en ${formatearDuracion(sla.restanteMin)}`);
+  if (sla.nivel === 'cerrado') return con(sla.cumplido ? 'neutro' : 'mal', `${sla.cumplido ? 'Resuelto en' : 'Fuera de SLA:'} ${formatearDuracion(sla.transcurridoMin)}`);
+  return con('neutro', 'Sin fecha');
+};
