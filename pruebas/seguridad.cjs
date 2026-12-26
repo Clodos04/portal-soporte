@@ -10,26 +10,29 @@ const { io: conectarSocket } = require(path.join(raiz, 'node_modules', 'socket.i
 
 const PUERTO = 5397;
 const SECRETO = 'secreto-de-prueba';
+const huella = (guardada) => require('crypto').createHmac('sha256', SECRETO).update(guardada).digest('hex').slice(0, 16);
 const consultas = [];
 
 // Dueño (creador) de cada folio simulado. F4 tiene el nombre con otras mayúsculas y espacios.
-const CREADORES = { F1: 'CLIENTE PRUEBA', F2: 'OTRA PERSONA', F3: 'CLIENTE PRUEBA', F4: '  Otra Persona ' };
+const CREADORES = { F1: 'CLIENTE PRUEBA', F2: 'OTRA PERSONA', F3: 'CLIENTE PRUEBA', F4: '  Otra Persona ', F5: 'CLIENTE PRUEBA' };
 // Estado de los usuarios en la base simulada (las pruebas de avisos en vivo cambian al usuario 6)
 const usuariosBd = [
-  { id: 1, estatus: 'ACTIVO', nivel: 'ADMINISTRADOR' }, { id: 2, estatus: 'ACTIVO', nivel: 'CLIENTE' },
+  { id: 1, estatus: 'ACTIVO', nivel: 'ADMINISTRADOR', username: 'a', nombre: 'ADMIN', paterno: 'PRUEBA', password: 'clave-vieja' }, { id: 2, estatus: 'ACTIVO', nivel: 'CLIENTE' },
   { id: 3, estatus: 'INACTIVO', nivel: 'CLIENTE' }, { id: 4, estatus: 'ACTIVO', nivel: 'CLIENTE' },
-  { id: 5, estatus: 'ACTIVO', nivel: 'CLIENTE' }, { id: 6, estatus: 'ACTIVO', nivel: 'ADMINISTRADOR' }
+  { id: 5, estatus: 'ACTIVO', nivel: 'CLIENTE', username: 'otra.persona', nombre: 'OTRA', paterno: 'PERSONA', password: 'clave-otra' }, { id: 6, estatus: 'ACTIVO', nivel: 'ADMINISTRADOR' }
 ];
 let foliosDelDia = 0; // cada ticket nuevo recibe un folio distinto
+let fallarAlGuardarCategorias = false;
 
 const responder = (q, params) => {
+  if (fallarAlGuardarCategorias && /^INSERT INTO categorias/.test(q)) return new Error('Detalle interno: tabla sav.categorias');
   if (/^\s*(INSERT|UPDATE|DELETE|CREATE|ALTER)/i.test(q)) return { insertId: 7, affectedRows: 1 };
   if (/SHOW COLUMNS FROM/.test(q)) return ['id', 'folio', 'creador', 'estatus', 'tipo_solicitud'].map(Field => ({ Field }));
   if (/SELECT creador FROM tickets WHERE folio/.test(q)) {
     const c = CREADORES[String(params[0])];
     return c ? [{ creador: c }] : [];
   }
-  if (/SELECT \* FROM tickets WHERE folio/.test(q)) return String(params[0]) === 'F3' ? [{ id: 3, folio: 'F3', creador: CREADORES.F3, estatus: 'Abierto', tecnico: 'Sin Asignar' }] : [];
+  if (/SELECT \* FROM tickets WHERE folio/.test(q)) return String(params[0]) === 'F5' ? [{ id: 5, folio: 'F5', creador: CREADORES.F1, estatus: 'Cerrado', tecnico: 'Sin Asignar' }] : String(params[0]) === 'F3' ? [{ id: 3, folio: 'F3', creador: CREADORES.F3, estatus: 'Abierto', tecnico: 'Sin Asignar' }] : [];
   if (/SELECT folio(, creador)? FROM tickets WHERE folio/.test(q)) {
     const c = CREADORES[String(params[0])];
     return c ? [{ folio: String(params[0]), creador: c }] : [];
@@ -40,7 +43,7 @@ const responder = (q, params) => {
   if (/SELECT COUNT\(\*\) AS total FROM ticket_adjuntos/.test(q)) return [{ total: 0 }];
   if (/FROM ticket_adjuntos WHERE id/.test(q)) return [{ id: 9, folio: 'F2', nombre_archivo: 'x.pdf', nombre_original: 'x.pdf', tipo: 'application/pdf' }];
   if (/FROM usuarios WHERE username/.test(q)) return [];
-  if (/SELECT id, estatus, nivel FROM usuarios/.test(q)) return usuariosBd.map(u => ({ ...u }));
+  if (/SELECT id, (estatus, nivel, password|username, nombre, paterno) FROM usuarios/.test(q)) return usuariosBd.map(u => ({ ...u }));
   if (/SELECT \* FROM usuarios$/.test(q)) return [
     { id: 1, username: 'a', password: '$2b$10$xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', nombre: 'ADMIN', paterno: 'PRUEBA', nivel: 'ADMINISTRADOR', estatus: 'ACTIVO', campana: 'X', gruposAsignados: '["SOPORTE"]' }
   ];
@@ -55,11 +58,12 @@ const falso = {
     if (typeof params === 'function') { cb = params; params = []; }
     const q = String(sql).replace(/\s+/g, ' ');
     consultas.push({ q, params });
-    setImmediate(() => cb && cb(null, responder(q, params || []), []));
+    const r = responder(q, params || []);
+    setImmediate(() => cb && (r instanceof Error ? cb(r) : cb(null, r, [])));
     return { on() {} };
   },
   connect(cb) { cb && cb(null); }, on() {}, end() {}, ping(cb) { cb && cb(null); }, escape: (x) => `'${x}'`,
-  getConnection(cb) { cb(null, { release() {}, query: this.query }); }
+  getConnection(cb) { cb(null, { release() {}, destroy() {}, query: this.query }); }
 };
 const original = Module._load;
 Module._load = function (request, ...resto) {
@@ -207,6 +211,80 @@ setTimeout(async () => {
     ok(s === 403, 'quien dejó de ser administrador pierde esos permisos de inmediato', s);
     [s] = await llamar('GET', '/api/chat/F1', cookie({ id: 99, username: 'z', nivel: 'CLIENTE', nombre: 'CLIENTE PRUEBA', iat: Math.floor(Date.now() / 1000) - 3600 }));
     ok(s === 401, 'usuario eliminado pierde el acceso', s);
+
+    // --- la sesión se cierra al cambiar la contraseña
+    const haceUnaHora = Math.floor(Date.now() / 1000) - 3600;
+    const datosAdmin = { id: 1, username: 'a', nivel: 'ADMINISTRADOR', nombre: 'ADMIN PRUEBA', iat: haceUnaHora };
+    [s] = await llamar('GET', '/api/kpis/tiempos', cookie({ ...datosAdmin, huella: huella('clave-vieja') }));
+    ok(s === 200, 'sesión con la contraseña vigente: entra', s);
+    [s] = await llamar('GET', '/api/kpis/tiempos', cookie({ ...datosAdmin, huella: huella('otra-mas-vieja') }));
+    ok(s === 401, 'sesión iniciada con una contraseña anterior: 401', s);
+    [s, j] = await llamar('GET', '/api/me', cookie({ ...datosAdmin, huella: huella('otra-mas-vieja') }));
+    ok(s === 200 && j && j.user === null, '/api/me tampoco reconoce una sesión con contraseña anterior', JSON.stringify(j));
+    const propia = await fetch(`http://127.0.0.1:${PUERTO}/api/usuarios/1`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: cookie({ ...datosAdmin, huella: huella('clave-vieja') }) },
+      body: JSON.stringify({ nombre: 'ADMIN', paterno: 'PRUEBA', username: 'a', estatus: 'ACTIVO', nivel: 'ADMINISTRADOR', password: 'clave-nueva' })
+    });
+    ok(propia.status === 200 && /cti_sesion=/.test(propia.headers.get('set-cookie') || ''), 'quien cambia su propia contraseña recibe una sesión nueva y no se queda fuera', propia.status);
+
+    // --- usuarios repetidos
+    [s, j] = await llamar('POST', '/api/usuarios', admin, { nombre: 'Otra', paterno: ' persona', username: 'nuevo', password: 'x' });
+    ok(s === 409 && /mismo|ese nombre/.test(j.error), 'no se da de alta a alguien con el mismo nombre y apellido', `${s} ${j && j.error}`);
+    [s, j] = await llamar('POST', '/api/usuarios', admin, { nombre: 'Nueva', paterno: 'Persona', username: 'OTRA.persona', password: 'x' });
+    ok(s === 409 && /ya existe/.test(j.error), 'no se repite el usuario con el que se entra', `${s} ${j && j.error}`);
+    [s] = await llamar('PUT', '/api/usuarios/5', admin, { nombre: 'OTRA', paterno: 'PERSONA', username: 'otra.persona', estatus: 'ACTIVO', nivel: 'CLIENTE' });
+    ok(s === 200, 'editar a una persona sin cambiarle el nombre sigue funcionando', s);
+    [s, j] = await llamar('GET', '/api/usuarios', cliente);
+    ok(s === 200 && j.every(u => !('username' in u)), 'un cliente no recibe el usuario con el que entran los demás');
+
+    // --- folios creados al mismo tiempo
+    foliosDelDia = 40;
+    const alMismoTiempo = await Promise.all(Array.from({ length: 6 }, () => { foliosDelDia = 40; return llamar('POST', '/api/tickets', admin, { creador: 'ADMIN PRUEBA', asunto: 'A la vez', categoria: 'OTRA' }); }));
+    const foliosNuevos = alMismoTiempo.map(r => r[1] && r[1].folio);
+    ok(new Set(foliosNuevos).size === 6 && foliosNuevos.every(Boolean), 'seis solicitudes creadas a la vez reciben folios distintos', foliosNuevos.join(','));
+
+    // --- un cliente solo decide los datos de su reporte
+    consultas.length = 0;
+    await llamar('POST', '/api/tickets', cliente, { asunto: 'Sin red', categoria: 'RED', grupo: 'DESARROLLO', prioridad: 'ALTA', notas: [{ texto: 'x' }], encuesta_respondida: 1, estatus: 'Cerrado', tecnico: 'ALGUIEN' });
+    const alta = consultas.find(c => /INSERT INTO tickets/.test(c.q));
+    const guardado = alta && alta.params;
+    ok(guardado && guardado.creador === 'CLIENTE PRUEBA' && guardado.tipo_solicitud === 'REPORTE' && !['DESARROLLO', 'ALTA', 'ALGUIEN'].some(v => Object.values(guardado).includes(v)), 'el alta de un cliente ignora grupo, prioridad, técnico y notas', JSON.stringify(guardado));
+
+    // --- chat de una solicitud cerrada
+    consultas.length = 0;
+    [s] = await llamar('POST', '/api/chat', cliente, { folio: 'F5', texto: 'ya quedó solucionado', hora: '99:99' });
+    const chatCerrado = consultas.filter(c => /INSERT INTO mensajes_chat/.test(c.q));
+    ok(s === 200 && chatCerrado.length === 1 && !consultas.some(c => /UPDATE tickets/.test(c.q)), 'en una solicitud cerrada el asistente no contesta ni la vuelve a cerrar', chatCerrado.length);
+    ok(chatCerrado[0] && /^\d{2}:\d{2}$/.test(chatCerrado[0].params[3]) && chatCerrado[0].params[3] !== '99:99', 'la hora del chat la pone el servidor');
+
+    // --- categorías: se guardan completas o no se guardan
+    consultas.length = 0;
+    fallarAlGuardarCategorias = true;
+    [s, j] = await llamar('POST', '/api/categorias/sincronizar', admin, []);
+    ok(s === 200 && consultas.some(c => /^COMMIT/.test(c.q)), 'categorías: guardar confirma la operación', s);
+    process.env.SLA_CLAVE = 'clave-sla';
+    consultas.length = 0;
+    [s, j] = await llamar('POST', '/api/categorias/sincronizar', admin, [{ id: 1, nombre: 'RED', sla: 2 }], { 'X-Clave-SLA': 'clave-sla' });
+    ok(s === 500 && consultas.some(c => /^ROLLBACK/.test(c.q)) && !consultas.some(c => /^COMMIT/.test(c.q)), 'categorías: si falla al guardar se conserva el catálogo anterior', s);
+    ok(j && !/interno|sav\./i.test(j.error), 'un error de la base no muestra detalles internos', j && j.error);
+    fallarAlGuardarCategorias = false;
+    consultas.length = 0;
+    [s] = await llamar('POST', '/api/categorias/sincronizar', admin, [{ id: 1, nombre: '  ', sla: 2 }], { 'X-Clave-SLA': 'clave-sla' });
+    ok(s === 400 && !consultas.some(c => /^DELETE/.test(c.q)), 'categorías: una sin nombre se rechaza antes de tocar la base', s);
+
+    // --- archivos del portal
+    let r = await fetch(`http://127.0.0.1:${PUERTO}/CTI/assets/Vista-vieja.js`);
+    ok(r.status === 404 && !/html/.test(r.headers.get('content-type')), 'un archivo de una versión anterior responde 404 y no la página de inicio', `${r.status} ${r.headers.get('content-type')}`);
+    [s, j] = await llamar('GET', '/api/no-existe', admin);
+    ok(s === 404 && j && j.error, 'una ruta inexistente de la API responde en JSON', s);
+    const armado = path.join(raiz, 'dist', 'assets');
+    const js = fs.existsSync(armado) && fs.readdirSync(armado).find(a => a.endsWith('.js'));
+    if (js) {
+      r = await fetch(`http://127.0.0.1:${PUERTO}/CTI/assets/${js}`, { headers: { 'Accept-Encoding': 'gzip' } });
+      ok(/immutable/.test(r.headers.get('cache-control')) && r.headers.get('content-encoding') === 'gzip', 'los archivos con código en el nombre van comprimidos y se guardan en el navegador', `${r.headers.get('cache-control')} ${r.headers.get('content-encoding')}`);
+      r = await fetch(`http://127.0.0.1:${PUERTO}/CTI/`);
+      ok(r.headers.get('cache-control') === 'no-cache', 'la página de inicio se revisa siempre', r.headers.get('cache-control'));
+    }
 
     // --- avisos en vivo (Socket.io): cada quien recibe solo lo suyo; soporte recibe todo
     const sinSesionRechazado = await abrirSocket(null).then(x => { x.close(); return false; }, () => true);
