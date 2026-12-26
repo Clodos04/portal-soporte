@@ -1,10 +1,12 @@
 import React from 'react';
 import { ChevronRight } from 'lucide-react';
+import { textoDeCatalogo } from '../utils/texto';
 
 // Tickets por grupo: barras horizontales ordenadas de mayor a menor, con cifra y porcentaje visibles.
 // Clic en un grupo lleva al listado filtrado. Se carga bajo demanda (React.lazy).
 export default function GraficaGrupos({ datosGrupos, onSeleccionar }) {
-  const datos = [...(datosGrupos || [])].sort((a, b) => b.tickets - a.tickets || a.nombre.localeCompare(b.nombre));
+  const datos = (datosGrupos || []).filter(d => d.tickets > 0).sort((a, b) => b.tickets - a.tickets || a.nombre.localeCompare(b.nombre));
+  const sinTickets = (datosGrupos || []).filter(d => d.tickets === 0).map(d => textoDeCatalogo(d.nombre)).sort((a, b) => a.localeCompare(b, 'es'));
   const total = datos.reduce((suma, d) => suma + d.tickets, 0);
   const maximo = datos.length ? datos[0].tickets : 0;
 
@@ -26,7 +28,7 @@ export default function GraficaGrupos({ datosGrupos, onSeleccionar }) {
         const contenido = (
           <>
             <div className="flex items-baseline justify-between gap-3 mb-1.5">
-              <span className={`text-sm truncate ${principal ? 'text-white font-semibold' : 'text-slate-300'}`} title={d.nombre}>{d.nombre}</span>
+              <span className={`text-sm truncate ${principal ? 'text-white font-semibold' : 'text-slate-300'}`} title={textoDeCatalogo(d.nombre)}>{textoDeCatalogo(d.nombre)}</span>
               <span className="shrink-0 text-xs tabular-nums">
                 <span className={`text-sm font-semibold ${principal ? 'text-white' : 'text-slate-200'}`}>{d.tickets}</span>
                 <span className="text-slate-400 ml-1.5">{porcentaje}%</span>
@@ -46,7 +48,7 @@ export default function GraficaGrupos({ datosGrupos, onSeleccionar }) {
               <button
                 type="button"
                 onClick={() => onSeleccionar(d.nombre)}
-                title={`Ver solicitudes de ${d.nombre}`}
+                title={`Ver solicitudes de ${textoDeCatalogo(d.nombre)}`}
                 className="group w-full text-left px-3 py-2 rounded-lg hover:bg-slate-700/50 transition-colors cursor-pointer flex items-center gap-2"
               >
                 <div className="flex-1 min-w-0">{contenido}</div>
@@ -58,6 +60,7 @@ export default function GraficaGrupos({ datosGrupos, onSeleccionar }) {
           </li>
         );
       })}
+      {sinTickets.length > 0 && <li className="px-3 pt-2 text-xs text-slate-400">Sin tickets: {sinTickets.join(', ')}.</li>}
     </ul>
   );
 }

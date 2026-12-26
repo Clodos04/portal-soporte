@@ -1,11 +1,14 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
-import { nombrePresentable, perteneceAGrupo } from '../utils/texto';
+import React, { useState, lazy, Suspense } from 'react';
+import { nombrePresentable, normalizarTexto, perteneceAGrupo, textoDeCatalogo } from '../utils/texto';
+import { tipoEstatus } from '../utils/estatus';
+import { fechaDeTicket } from '../utils/fechas';
+import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from '../utils/estilos';
 import { EstadoVacio, Esqueleto } from '../components/Estados';
-import EtiquetaEstatus from '../components/EtiquetaEstatus';
+import InicioCliente from './InicioCliente';
 import { Plus, CheckCircle2, AlertOctagon, Clock } from 'lucide-react';
-import { calcularSLA, META_SLA, semaforoCumplimiento, ESTILOS_SEMAFORO } from '../utils/sla';
+import { calcularSLA, describirSla, parsearFechaLocal, META_SLA, semaforoCumplimiento, ESTILOS_SEMAFORO } from '../utils/sla';
 import useContarHasta from '../hooks/useContarHasta';
-import { ticketsPorDia } from '../utils/metricas';
+import { claveFecha, ticketsPorDia } from '../utils/metricas';
 import AvisoHistorial from '../components/AvisoHistorial';
 import TarjetaCifra from '../components/TarjetaCifra';
 import ZonaSegura from '../components/ZonaSegura';
@@ -14,205 +17,60 @@ const GraficaGrupos = lazy(() => import('../components/GraficaGrupos'));
 const Sparkline = lazy(() => import('../components/analitica/Sparkline'));
 const PanelAnalitica = lazy(() => import('../components/analitica/PanelAnalitica'));
 
+const MAX_SIN_ASIGNAR = 6; // las más urgentes; el resto se ve en el listado
+
 // Cifra que "cuenta" hasta su valor al cargar (respeta "reducir movimiento")
 function Numero({ valor, sufijo = '' }) {
   const mostrado = useContarHasta(valor);
   return <>{mostrado}{sufijo}</>;
 }
 
-function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolicitudes, grupos = [], onIrANuevaSolicitud, onIrAEncuesta, onIrABuzon, estadisticasEncuestas = [], onTomarTicket, onAbrirChat }) {
+function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolicitudes, grupos = [], onIrANuevaSolicitud, onIrAEncuesta, onIrABuzon, estadisticasEncuestas = [], onTomarTicket, onAbrirChat, onAbrirTicket }) {
   const safeTickets = Array.isArray(tickets) ? tickets : [];
-  const [gruposBD, setGruposBD] = useState(Array.isArray(grupos) ? grupos : []);
   const [soloHoyGrafica, setSoloHoyGrafica] = useState(false);
 
-  // CORREGIDO: Evita bucles infinitos de red al comparar o inicializar grupos
-  useEffect(() => {
-    if (Array.isArray(grupos) && grupos.length > 0) {
-      setGruposBD(grupos);
-    }
-  }, [grupos]);
-
-  const obtenerFechaHoyMexico = () => {
-    const ahora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' }));
-    const yyyy = ahora.getFullYear();
-    const mm = String(ahora.getMonth() + 1).padStart(2, '0');
-    const dd = String(ahora.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
-  };
-
-  const fechaHoyMX = obtenerFechaHoyMexico();
-
+  // Las fechas ya vienen en hora de México («YYYY-MM-DD HH:mm:ss»): basta comparar el día
+  const hoy = claveFecha(new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' })));
   const esTicketDeHoy = (t) => {
-    if (t.created_at) {
-      const fechaCreacion = new Date(t.created_at);
-      if (!isNaN(fechaCreacion.getTime())) {
-        const mxDate = new Date(fechaCreacion.toLocaleString('en-US', { timeZone: 'America/Mexico_City' }));
-        const yyyy = mxDate.getFullYear();
-        const mm = String(mxDate.getMonth() + 1).padStart(2, '0');
-        const dd = String(mxDate.getDate()).padStart(2, '0');
-        return `${yyyy}-${mm}-${dd}` === fechaHoyMX;
-      }
-    }
-    return String(t.fecha || '').slice(0, 10) === fechaHoyMX;
+    const fecha = parsearFechaLocal(t.created_at || t.fecha);
+    return !!fecha && claveFecha(fecha) === hoy;
   };
 
   const rolUsuario = (user?.role || user?.nivel || '').toLowerCase();
   const esCliente = rolUsuario === 'client' || rolUsuario === 'cliente';
 
   if (esCliente) {
-    const misTickets = safeTickets.filter(t => 
-      t.creador && user?.name && t.creador.toLowerCase() === user.name.toLowerCase()
-    );
-
-    const misTicketsAbiertos = misTickets.filter(t => t.estatus !== 'Cerrado' && t.estatus !== 'CERRADO');
-    const ticketsCerradosCliente = misTickets.filter(t => t.estatus === 'Cerrado' || t.estatus === 'CERRADO');
-    
-    const ultimoTicketCerradoPendiente = ticketsCerradosCliente.slice().reverse().find(t => {
-      return !estadisticasEncuestas.some(e => 
-        (t.folio && e.folio && String(e.folio).trim() === String(t.folio).trim()) || 
-        (t.id && e.ticket_id && Number(e.ticket_id) === Number(t.id))
-      );
-    });
-
-    const ultimoTicketGeneral = misTickets.length > 0 ? misTickets[0] : null;
-    const ultimaNota = ultimoTicketGeneral && Array.isArray(ultimoTicketGeneral.notas) && ultimoTicketGeneral.notas.length > 0  
-      ? ultimoTicketGeneral.notas[ultimoTicketGeneral.notas.length - 1]  
-      : null;
-
     return (
-      <div className="animate-fade-in space-y-8">
-        <div className="relative overflow-hidden bg-slate-900 p-8 rounded-2xl border border-slate-700 flex flex-col md:flex-row justify-between items-center gap-6">
-          <div className="absolute -right-10 -bottom-10 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
-          <div className="space-y-2 relative z-10">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-500/40 text-indigo-300 text-xs font-medium">
-              Centro de Asistencia Inteligente
-            </div>
-            <h1 className="text-2xl font-semibold text-white tracking-tight">¡Hola, {nombrePresentable(user?.name) || 'Cliente'}! </h1>
-            <p className="text-slate-300 text-sm max-w-xl">Utiliza nuestro asistente guiado para reportar tus incidencias rápidamente y recibir atención especializada en tiempo real.</p>
-          </div>
-          <div className="relative z-10 w-full md:w-auto">
-            <button onClick={onIrANuevaSolicitud} className="w-full md:w-auto px-6 py-4 bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-sm rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer">
-              Iniciar Solicitud / Reporte
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-slate-800/95 backdrop-blur-xl rounded-2xl shadow-xl p-6 border border-slate-700/80 flex flex-col justify-between">
-            <div>
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-base font-semibold text-white flex items-center gap-2 tracking-tight">Mis Tickets Abiertos</h2>
-                <span className="bg-indigo-500/20 text-indigo-400 px-2.5 py-1 rounded-full text-xs font-bold border border-indigo-500/30">{misTicketsAbiertos?.length || 0} activos</span>
-              </div>
-              {misTicketsAbiertos.length === 0 ? (
-                <EstadoVacio compacto icono={CheckCircle2} titulo="No tienes solicitudes abiertas" descripcion="Todo funciona con normalidad en tus servicios." />
-              ) : (
-                <div className="space-y-3">
-                  {misTicketsAbiertos.map(t => (
-                    <div key={t.folio} className="bg-slate-900/80 p-4 rounded-xl border border-slate-700 flex justify-between items-center">
-                      <div>
-                        <p className="font-mono text-xs text-indigo-400 font-bold">#{t.folio}</p>
-                        <p className="font-bold text-white text-sm mt-0.5">{t.asunto}</p>
-                        <p className="text-xs text-slate-400 mt-1">Fecha: {t.fecha}</p>
-                      </div>
-                      <EtiquetaEstatus estatus={t.estatus} />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="bg-slate-800/95 backdrop-blur-xl rounded-2xl shadow-xl p-6 border border-slate-700/80 flex flex-col justify-between">
-            <div>
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-base font-semibold text-white flex items-center gap-2 tracking-tight">Última Actualización</h2>
-              </div>
-              {!ultimoTicketGeneral ? (
-                <div className="text-center py-8 border border-dashed border-slate-700 rounded-xl bg-slate-900/40">
-                  <p className="text-slate-400 text-sm font-medium">Aún no has registrado ningún ticket.</p>
-                </div>
-              ) : (
-                <div className="bg-slate-900/80 p-5 rounded-xl border border-slate-700 space-y-3">
-                  <div className="flex justify-between text-xs text-slate-400 border-b border-slate-800 pb-2">
-                    <span className="font-bold text-indigo-300 font-mono">Folio #{ultimoTicketGeneral.folio}: {ultimoTicketGeneral.asunto}</span>
-                    <span className="text-slate-500">{ultimoTicketGeneral.fecha}</span>
-                  </div>
-                  {ultimaNota ? (
-                    <div>
-                      <p className="text-xs text-indigo-400 font-semibold mb-1">Nota de {ultimaNota.autor} ({ultimaNota.fecha}):</p>
-                      <p className="text-sm text-slate-200">{ultimaNota.texto}</p>
-                    </div>
-                  ) : ultimoTicketGeneral.resolucion ? (
-                    <div>
-                      <p className="text-xs text-emerald-400 font-semibold mb-1">Resolución:</p>
-                      <p className="text-sm text-slate-200">{ultimoTicketGeneral.resolucion}</p>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-slate-400 italic">Tu ticket ha sido creado y está en espera de revisión por el equipo técnico.</p>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* TARJETA DIRECTA AL BUZÓN DE SUGERENCIAS Y REPORTE DE BUGS */}
-        <div className="bg-slate-900 rounded-2xl p-6 border border-slate-700 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <div className="space-y-1">
-            <h2 className="text-base font-semibold text-white flex items-center gap-2 tracking-tight">
-              Buzón de Sugerencias y Reporte de Errores del Portal
-            </h2>
-            <p className="text-xs text-slate-300">
-              ¿Notaste algún fallo en la página o tienes alguna idea para mejorar el sistema? Envíanos tu comentario directo.
-            </p>
-          </div>
-          {onIrABuzon && (
-            <button
-              onClick={onIrABuzon}
-              className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-5 py-3 rounded-xl shadow-lg transition-colors text-xs cursor-pointer whitespace-nowrap"
-            >
-              Abrir Buzón de Feedback
-            </button>
-          )}
-        </div>
-
-        {ultimoTicketCerradoPendiente && (
-          <div className="bg-slate-900 rounded-2xl p-6 border border-slate-700 flex flex-col sm:flex-row justify-between items-center gap-4">
-            <div>
-              <h2 className="text-lg font-bold text-white">¿Tienes un momento?</h2>
-              <p className="text-xs text-slate-300 mt-1">Comparte tu opinión sobre la atención recibida en tu ticket cerrado <strong className="text-indigo-300">#{ultimoTicketCerradoPendiente.folio}</strong>.</p>
-            </div>
-            <button onClick={() => onIrAEncuesta && onIrAEncuesta(ultimoTicketCerradoPendiente)} className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-6 py-3 rounded-xl shadow-lg transition-colors text-sm cursor-pointer whitespace-nowrap">
-              Contestar Encuesta TI
-            </button>
-          </div>
-        )}
-      </div>
+      <InicioCliente
+        user={user}
+        tickets={safeTickets}
+        encuestas={estadisticasEncuestas}
+        onNuevaSolicitud={onIrANuevaSolicitud}
+        onAbrirTicket={onAbrirTicket}
+        onAbrirChat={onAbrirChat}
+        onVerSolicitudes={onIrASolicitudes}
+        onCalificar={onIrAEncuesta}
+        onIrABuzon={onIrABuzon}
+      />
     );
   }
 
   // ========================================================================
   // VISTA DE SOPORTE / ADMINISTRADORES
   // ========================================================================
-  const totalAbiertas = safeTickets.filter(t => t.estatus === 'Abierto' || t.estatus === 'ABIERTO').length;
-  const totalEnProceso = safeTickets.filter(t => t.estatus === 'En Proceso' || t.estatus === 'EN PROCESO').length;
+  const totalAbiertas = safeTickets.filter(t => tipoEstatus(t.estatus) === 'abierto').length;
+  const totalEnProceso = safeTickets.filter(t => tipoEstatus(t.estatus) === 'proceso').length;
   const ticketsDeHoy = safeTickets.filter(esTicketDeHoy);
 
-  const ticketsSinAsignar = safeTickets.filter(t => 
-    (t.estatus !== 'Cerrado' && t.estatus !== 'CERRADO') && 
-    (!t.tecnico || t.tecnico === 'Sin Asignar')
-  );
-
-  const listaNombresGrupos = gruposBD.length > 0 ? gruposBD : [
-    'BASES E INFORMES', 'CENTINELA', 'CLAVES', 'CONTROL ESTADISTICO',
-    'DESARROLLO DE SOFTWARE', 'FOLIOS BIT', 'MANTENIMIENTO',
-    'SOPORTE TECNICO', 'TELEFONIA, COMUNICACIONES Y REDES', 'TI'
-  ];
+  // Primero las que tienen menos tiempo antes de vencer
+  const ticketsSinAsignar = safeTickets
+    .filter(t => tipoEstatus(t.estatus) !== 'cerrado' && ['', 'SIN ASIGNAR'].includes(normalizarTexto(t.tecnico)))
+    .map(t => ({ ticket: t, sla: calcularSLA(t, categorias) }))
+    .sort((a, b) => a.sla.restanteMin - b.sla.restanteMin);
 
   const baseTicketsGrafica = soloHoyGrafica ? ticketsDeHoy : safeTickets;
 
-  const datosGrupos = listaNombresGrupos.map(nombreGrupo => {
+  const datosGrupos = grupos.map(nombreGrupo => {
     const cantidad = baseTicketsGrafica.filter(t => perteneceAGrupo(t, nombreGrupo)).length;
     return { nombre: nombreGrupo, tickets: cantidad };
   });
@@ -232,9 +90,9 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
 
   const encuestasPorTecnico = (estadisticasEncuestas || []).reduce((acc, curr) => {
     if (!curr.tecnico) return acc;
-    if (!acc[curr.tecnico]) acc[curr.tecnico] = { suma: 0, cantidad: 0 };
     const val = Number(curr.promedio) || Number(curr.calificacion) || 0;
-    if (!val) return acc; // una encuesta sin calificación válida no cuenta como un 5
+    if (!val) return acc; // una encuesta sin calificación válida no cuenta
+    if (!acc[curr.tecnico]) acc[curr.tecnico] = { suma: 0, cantidad: 0 };
     acc[curr.tecnico].suma += val;
     acc[curr.tecnico].cantidad += 1;
     return acc;
@@ -242,17 +100,16 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
 
   const listaTecnicosRendimiento = Object.keys(encuestasPorTecnico).map(tec => {
     const datos = encuestasPorTecnico[tec];
-    const prom = datos.cantidad > 0 ? (datos.suma / datos.cantidad).toFixed(1) : '5.0';
-    return { nombre: tec, promedio: isNaN(prom) ? '5.0' : prom, evaluaciones: datos.cantidad };
+    return { nombre: tec, promedio: (datos.suma / datos.cantidad).toFixed(1), evaluaciones: datos.cantidad };
   }).sort((a, b) => Number(b.promedio) - Number(a.promedio) || b.evaluaciones - a.evaluaciones);
 
   return (
     <div className="animate-fade-in space-y-6">
       <AvisoHistorial historial={historial} />
-      <div className="flex flex-wrap gap-3 justify-between items-center mb-2">
+      <div className="flex flex-wrap gap-3 justify-between items-center">
         <h1 className="text-xl sm:text-2xl font-semibold text-white tracking-tight">Panel de control</h1>
-        <button onClick={onIrANuevaSolicitud} className="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2.5 rounded-xl shadow-lg font-bold text-sm transition-colors cursor-pointer flex items-center gap-2">
-          <Plus size={16} strokeWidth={2} /> Nueva solicitud
+        <button onClick={onIrANuevaSolicitud} className={BOTON_PRIMARIO}>
+          <Plus size={16} strokeWidth={2} aria-hidden="true" /> Nueva solicitud
         </button>
       </div>
       
@@ -327,47 +184,41 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
       </div>
 
       {ticketsSinAsignar.length > 0 && (
-      <div className="bg-slate-800 rounded-2xl shadow-xl p-6 border border-slate-700">
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="text-base font-semibold text-white flex items-center gap-2 tracking-tight">
-            Solicitudes sin asignar
-          </h2>
-          <span className="bg-amber-500/20 text-amber-400 px-3 py-1 rounded-full text-xs font-bold border border-amber-500/30">
-            {ticketsSinAsignar.length} {ticketsSinAsignar.length === 1 ? 'pendiente' : 'pendientes'}
-          </span>
-        </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-h-72 overflow-y-auto pr-2">
-            {ticketsSinAsignar.map(t => (
-              <div key={t.folio} className="bg-slate-900/90 p-4 rounded-xl border border-slate-700 flex flex-col justify-between gap-3 shadow-sm hover:border-indigo-500/50 transition-colors">
-                <div>
-                  <div className="flex justify-between items-center text-xs text-indigo-400 font-bold mb-1">
-                    <span>Folio #{t.folio}</span>
-                    <span className="text-[11px] text-slate-400 font-normal">{t.fecha}</span>
-                  </div>
-                  <p className="font-bold text-white text-sm line-clamp-1">{t.asunto || t.subcategoria}</p>
-                  <p className="text-xs text-slate-400 mt-0.5">{nombrePresentable(t.creador) || 'Cliente'} | {t.equipo || 'Nodo General'}</p>
-                </div>
-                <div className="flex items-center gap-2 pt-2 border-t border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => onTomarTicket(t.folio)}
-                    className="flex-1 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-md flex items-center justify-center gap-1"
-                  >
-                    Tomar ticket
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onAbrirChat(t.folio)}
-                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-indigo-300 rounded-lg text-xs font-bold transition-colors cursor-pointer border border-slate-700 flex items-center gap-1"
-                  >
-                    Chat
-                  </button>
-                </div>
-              </div>
-            ))}
+        <section className="bg-slate-800 rounded-2xl p-5 sm:p-6 border border-slate-700">
+          <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
+            <div>
+              <h2 className="text-base font-semibold text-white tracking-tight">Solicitudes sin asignar</h2>
+              <p className="text-xs text-slate-400 mt-0.5">Primero las que vencen antes.</p>
+            </div>
+            <button type="button" onClick={() => onIrASolicitudes('sin_asignar')} className={`${BOTON_SECUNDARIO} !px-3 !py-2`}>
+              {ticketsSinAsignar.length > MAX_SIN_ASIGNAR ? `Ver las ${ticketsSinAsignar.length}` : 'Ver en el listado'}
+            </button>
           </div>
-      </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {ticketsSinAsignar.slice(0, MAX_SIN_ASIGNAR).map(({ ticket: t, sla }) => {
+              const tiempo = describirSla(sla);
+              return (
+                <article key={t.folio} className="bg-slate-900/60 p-4 rounded-xl border border-slate-700 flex flex-col gap-3">
+                  <button type="button" onClick={() => onAbrirTicket(t)} className="group text-left min-w-0 cursor-pointer">
+                    <span className="flex justify-between items-center gap-2 text-xs">
+                      <span className="font-mono text-indigo-300">#{t.folio}</span>
+                      <span className={`flex items-center gap-1.5 ${tiempo.texto}`}><span className={`w-1.5 h-1.5 rounded-full ${tiempo.punto}`} />{tiempo.mensaje}</span>
+                    </span>
+                    <span className="block font-medium text-white text-sm truncate mt-2 group-hover:text-indigo-300 transition-colors">{t.asunto || textoDeCatalogo(t.subcategoria)}</span>
+                    <span className="block text-xs text-slate-400 mt-1 truncate">
+                      {[nombrePresentable(t.creador), t.equipo && t.equipo !== 'Ninguno' ? t.equipo : null, fechaDeTicket(t, { hora: true })].filter(Boolean).join(' · ')}
+                    </span>
+                  </button>
+                  <div className="flex items-center gap-2 mt-auto">
+                    <button type="button" onClick={() => onTomarTicket(t.folio)} className={`${BOTON_PRIMARIO} flex-1 !py-2`}>Tomar ticket</button>
+                    <button type="button" onClick={() => onAbrirChat(t.folio)} className={`${BOTON_SECUNDARIO} !px-3 !py-2`}>Chat</button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       <ZonaSegura nombre="Tickets por hora">
@@ -375,17 +226,17 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
       </ZonaSegura>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-slate-800 rounded-2xl shadow-lg p-6 border border-slate-700">
+        <div className="bg-slate-800 rounded-2xl p-5 sm:p-6 border border-slate-700">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 mb-4">
             <div>
               <h2 className="text-base font-semibold text-white tracking-tight">Tickets por grupo</h2>
               <p className="text-xs text-slate-400">{soloHoyGrafica ? 'Creados hoy' : historial?.parcial ? `Activos y cerrados de los últimos ${historial.dias} días` : 'Todo el historial'}</p>
             </div>
-            <div className="flex items-center gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-700">
-              <button type="button" onClick={() => setSoloHoyGrafica(true)} className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${soloHoyGrafica ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+            <div className="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label="Periodo">
+              <button type="button" onClick={() => setSoloHoyGrafica(true)} className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${soloHoyGrafica ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}`}>
                 Hoy ({ticketsDeHoy.length})
               </button>
-              <button type="button" onClick={() => setSoloHoyGrafica(false)} className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${!soloHoyGrafica ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+              <button type="button" onClick={() => setSoloHoyGrafica(false)} className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${!soloHoyGrafica ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'}`}>
                 Total ({safeTickets.length})
               </button>
             </div>
@@ -398,7 +249,7 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
           </div>
         </div>
         
-        <div className="bg-slate-800 rounded-2xl shadow-lg p-6 border border-slate-700">
+        <div className="bg-slate-800 rounded-2xl p-5 sm:p-6 border border-slate-700">
           <h2 className="text-base font-semibold text-white tracking-tight">Satisfacción por técnico</h2>
           <p className="text-xs text-slate-400 mb-4">Promedio de sus encuestas, de 1 a 5.</p>
           {listaTecnicosRendimiento.length === 0 ? (

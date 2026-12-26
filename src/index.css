@@ -63,6 +63,7 @@
 }
 
 body {
+  background-color: var(--color-slate-900);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "cv11", "ss01";
@@ -151,7 +152,7 @@ body {
 /* Ajuste especial para tarjetas con fondos traslúcidos (ej. Reporte Centinela) */
 .light-mode [class*="bg-purple-900"],
 .light-mode [class*="bg-indigo-900"] {
-  background-color: #f3e8ff !important; /* Morado pastel muy suave y legible */
+  background-color: #eceefb !important; /* Lavanda pastel, el acento del portal */
 }
 
 /* Sombras elegantes y bordes definidos para las tarjetas blancas en Modo Claro */
@@ -250,8 +251,8 @@ button:not(:disabled):active { scale: 0.97; }
 button:disabled { cursor: not-allowed; }
 
 /* Imágenes (logos, capturas) con un contorno sutil para separarlas del fondo */
-img { outline: 1px solid rgba(255, 255, 255, 0.1); outline-offset: -1px; }
-.light-mode img { outline-color: rgba(0, 0, 0, 0.1); }
+img:not(.logo) { outline: 1px solid rgba(255, 255, 255, 0.1); outline-offset: -1px; }
+.light-mode img:not(.logo) { outline-color: rgba(0, 0, 0, 0.1); }
 
 /* Táctil: área de toque mínima de 40 px en botones y casillas fuera de las tablas densas */
 @media (pointer: coarse) {

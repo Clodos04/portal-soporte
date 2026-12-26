@@ -1,284 +1,263 @@
-import React, { useState, useEffect } from 'react';
-import { nombrePresentable } from '../utils/texto';
-import { EstadoVacio } from '../components/Estados';
+import React, { useState } from 'react';
+import { Pencil, Search, Trash2, UserPlus, Users } from 'lucide-react';
+import { nombrePresentable, nombreSiEstaEnMayusculas, normalizarTexto, textoDeCatalogo } from '../utils/texto';
+import { BOTON_PRIMARIO, BOTON_SECUNDARIO, BOTON_ICONO, BOTON_ICONO_PELIGRO, CAMPO, ETIQUETA } from '../utils/estilos';
+import usePantallaChica from '../hooks/usePantallaChica';
 import { useAvisos } from '../components/Avisos';
-import { Pencil, Trash2, Users } from 'lucide-react';
+import Encabezado from '../components/Encabezado';
+import EtiquetaActivo from '../components/EtiquetaActivo';
+import { EstadoVacio } from '../components/Estados';
 
-const listaCampanas = [
-  "TI",
-  "OPERACIONES",
-  "VENTAS",
-  "ADMINISTRACION"
-];
+// Áreas internas; las demás campañas llegan de Centinela
+const AREAS = ['TI', 'OPERACIONES', 'VENTAS', 'ADMINISTRACION'];
+const VACIO = { nombre: '', paterno: '', materno: '', username: '', password: '', nivel: 'CLIENTE', campana: AREAS[0], estatus: 'ACTIVO', gruposAsignados: [] };
 
-function AdminUsuariosView({ grupos: gruposProp = [], usuarios = [], setUsuarios }) {
-  const { avisar, confirmar } = useAvisos();
-  const [modo, setModo] = useState('lista');
-  const [usuarioActual, setUsuarioActual] = useState(null);
-  const [gruposDisponibles, setGruposDisponibles] = useState(gruposProp);
+const esAdministrador = (u) => String(u.nivel || '').toUpperCase().includes('ADMIN');
+const nombreCompleto = (u) => nombrePresentable([u.nombre, u.paterno, u.materno].filter(Boolean).join(' '));
+const pedir = async (url, metodo, cuerpo) => {
+  try {
+    const res = await fetch(url, { method: metodo, headers: { 'Content-Type': 'application/json' }, ...(cuerpo ? { body: JSON.stringify(cuerpo) } : {}) });
+    const datos = await res.json().catch(() => ({}));
+    return { ok: res.ok, datos, error: datos.error || 'No se pudo guardar. Intenta de nuevo.' };
+  } catch {
+    return { ok: false, error: 'No hay conexión con el servidor. Intenta de nuevo.' };
+  }
+};
 
-  const [formNombre, setFormNombre] = useState('');
-  const [formPaterno, setFormPaterno] = useState('');
-  const [formMaterno, setFormMaterno] = useState('');
-  const [formUsername, setFormUsername] = useState('');
-  const [formPassword, setFormPassword] = useState('');
-  const [formNivel, setFormNivel] = useState('CLIENTE');
-  const [formCampana, setFormCampana] = useState(listaCampanas[0]);
-  const [formEstatus, setFormEstatus] = useState('ACTIVO');
-  const [formGrupos, setFormGrupos] = useState([]);
+function Campo({ id, etiqueta, ayuda, children }) {
+  return (
+    <div>
+      <label htmlFor={id} className={ETIQUETA}>{etiqueta}</label>
+      {children}
+      {ayuda && <p className="mt-1.5 text-xs text-slate-400">{ayuda}</p>}
+    </div>
+  );
+}
 
-  useEffect(() => {
-    fetch('/api/grupos')
-      .then(res => res.json())
-      .then(data => {
-        if (Array.isArray(data)) setGruposDisponibles(data);
-      })
-      .catch(err => console.error('Error al cargar grupos:', err));
-  }, []);
+function FormularioUsuario({ usuario, campanas, grupos, onGuardar, onCancelar }) {
+  const { avisar } = useAvisos();
+  const [datos, setDatos] = useState(() => (usuario ? {
+    ...VACIO,
+    nombre: usuario.nombre || '', paterno: usuario.paterno || '', materno: usuario.materno || '', username: usuario.username || '',
+    nivel: esAdministrador(usuario) ? 'ADMINISTRADOR' : 'CLIENTE',
+    campana: usuario.campana || AREAS[0], estatus: usuario.estatus || 'ACTIVO', gruposAsignados: usuario.gruposAsignados || []
+  } : VACIO));
+  const [guardando, setGuardando] = useState(false);
+  const cambiar = (campo) => (e) => setDatos(prev => ({ ...prev, [campo]: e.target.value }));
+  const alternarGrupo = (g) => setDatos(prev => ({ ...prev, gruposAsignados: prev.gruposAsignados.includes(g) ? prev.gruposAsignados.filter(x => x !== g) : [...prev.gruposAsignados, g] }));
 
-  const abrirNuevo = () => {
-    setFormNombre('');
-    setFormPaterno('');
-    setFormMaterno('');
-    setFormUsername('');
-    setFormPassword('');
-    setFormNivel('CLIENTE');
-    setFormCampana(listaCampanas[0]);
-    setFormEstatus('ACTIVO');
-    setFormGrupos([]);
-    setUsuarioActual(null);
-    setModo('form');
-  };
+  const opcionesCampana = [...new Set([...AREAS, ...campanas, datos.campana].filter(Boolean))];
+  // Los tickets se ligan a la persona por nombre y apellido paterno: si cambian, sus tickets anteriores dejan de ser «suyos»
+  const cambiaNombre = usuario && normalizarTexto(`${datos.nombre} ${datos.paterno}`) !== normalizarTexto(`${usuario.nombre} ${usuario.paterno}`);
 
-  const abrirEdicion = (usu) => {
-    setUsuarioActual(usu);
-    setFormNombre(usu.nombre || '');
-    setFormPaterno(usu.paterno || '');
-    setFormMaterno(usu.materno || '');
-    setFormUsername(usu.username || '');
-    setFormPassword(usu.password || '');
-    
-    // Normalizar si el usuario antiguo tenía otro rol para mapearlo correctamente
-    const nivelUpper = (usu.nivel || '').toUpperCase();
-    const nivelNormalizado = nivelUpper.includes('ADMIN') ? 'ADMINISTRADOR' : 'CLIENTE';
-    setFormNivel(nivelNormalizado);
-
-    setFormCampana(usu.campana || listaCampanas[0]);
-    setFormEstatus(usu.estatus || 'ACTIVO');
-    setFormGrupos(usu.gruposAsignados || []);
-    setModo('form');
-  };
-
-  const eliminarUsuario = async (id) => {
-    if (await confirmar('¿Estás seguro de eliminar este usuario?')) {
-      try {
-        await fetch(`/api/usuarios/${id}`, { method: 'DELETE' });
-        setUsuarios(usuarios.filter(u => u.id !== id));
-      } catch (error) {
-        console.error('Error al eliminar usuario:', error);
-      }
-    }
-  };
-
-  const toggleGrupoAsignado = (grupoNombre) => {
-    if (formGrupos.includes(grupoNombre)) {
-      setFormGrupos(formGrupos.filter(g => g !== grupoNombre));
-    } else {
-      setFormGrupos([...formGrupos, grupoNombre]);
-    }
-  };
-
-  const guardarUsuario = async (e) => {
+  const guardar = async (e) => {
     e.preventDefault();
-    if (!formNombre.trim() || !formUsername.trim()) return;
-
-    const datosUsuario = {
-      nombre: formNombre.trim().toUpperCase(),
-      paterno: formPaterno.trim().toUpperCase(),
-      materno: formMaterno.trim().toUpperCase(),
-      username: formUsername.trim().toLowerCase(),
-      password: formPassword.trim(),
-      nivel: formNivel,
-      campana: formCampana,
-      estatus: formEstatus,
-      gruposAsignados: formGrupos
+    if (guardando) return;
+    const envio = {
+      ...datos,
+      nombre: datos.nombre.trim().toUpperCase(), paterno: datos.paterno.trim().toUpperCase(), materno: datos.materno.trim().toUpperCase(),
+      username: datos.username.trim().toLowerCase(), password: datos.password.trim()
     };
-
-    try {
-      if (!usuarioActual) {
-        const res = await fetch('/api/usuarios', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(datosUsuario)
-        });
-        const data = await res.json();
-        const nuevo = { ...datosUsuario, id: data.id };
-        setUsuarios([...usuarios, nuevo]);
-      } else {
-        await fetch(`/api/usuarios/${usuarioActual.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(datosUsuario)
-        });
-        setUsuarios(usuarios.map(u => u.id === usuarioActual.id ? { ...u, ...datosUsuario } : u));
-      }
-      setModo('lista');
-    } catch (error) {
-      console.error('Error al guardar usuario:', error);
-      avisar('Hubo un error al guardar en la base de datos.', 'error');
-    }
+    setGuardando(true);
+    const res = await pedir(usuario ? `/api/usuarios/${usuario.id}` : '/api/usuarios', usuario ? 'PUT' : 'POST', envio);
+    setGuardando(false);
+    if (!res.ok) { avisar(res.error, 'error'); return; }
+    const { password: _omitida, ...sinClave } = envio;
+    avisar(usuario ? 'Usuario actualizado.' : 'Usuario creado.', 'exito');
+    onGuardar(usuario ? { ...usuario, ...sinClave } : { ...sinClave, id: res.datos.id });
   };
 
-  if (modo === 'lista') {
-    return (
-      <div className="animate-fade-in max-w-7xl mx-auto space-y-6 text-slate-200">
-        <h1 className="text-2xl font-semibold text-white tracking-tight">Usuarios</h1>
-        <div className="bg-slate-800 rounded-xl shadow-lg border border-slate-700 p-6 space-y-4">
-          <div className="flex justify-between items-center">
-            <p className="text-slate-400 text-sm">Listado oficial de usuarios registrados en el sistema</p>
-            <button 
-              onClick={abrirNuevo}
-              className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-bold text-sm shadow transition-colors flex items-center gap-2 cursor-pointer"
-            >
-              Nuevo usuario
-            </button>
-          </div>
-
-          <div className="overflow-x-auto border border-slate-700 rounded-lg">
-            <table className="w-full text-left text-sm text-slate-300">
-              <thead className="bg-slate-700 text-slate-200 text-xs">
-                <tr>
-                  <th className="px-4 py-3">ID</th>
-                  <th className="px-4 py-3">Nombre</th>
-                  <th className="px-4 py-3">Paterno</th>
-                  <th className="px-4 py-3">Materno</th>
-                  <th className="px-4 py-3">Campaña</th>
-                  <th className="px-4 py-3">Username</th>
-                  <th className="px-4 py-3">Estatus</th>
-                  <th className="px-4 py-3">Nivel</th>
-                  <th className="px-4 py-3 text-center">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-700">
-                {usuarios.length === 0 ? (
-                  <tr>
-                    <td colSpan="9"><EstadoVacio compacto icono={Users} titulo="No hay usuarios registrados" /></td>
-                  </tr>
-                ) : (
-                  usuarios.map((usu) => (
-                    <tr key={usu.id} className="hover:bg-slate-700/50 transition-colors">
-                      <td className="px-4 py-3 font-bold">{usu.id}</td>
-                      <td className="px-4 py-3 font-semibold text-white">{nombrePresentable(usu.nombre)}</td>
-                      <td className="px-4 py-3">{nombrePresentable(usu.paterno)}</td>
-                      <td className="px-4 py-3">{nombrePresentable(usu.materno)}</td>
-                      <td className="px-4 py-3">{usu.campana}</td>
-                      <td className="px-4 py-3 text-indigo-300 font-mono text-xs">{usu.username}</td>
-                      <td className="px-4 py-3">
-                        <span className={`px-2 py-0.5 rounded text-xs font-bold ${usu.estatus === 'ACTIVO' ? 'bg-green-600/30 text-green-400' : 'bg-red-600/30 text-red-400'}`}>
-                          {usu.estatus}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 font-bold text-slate-300">{usu.nivel}</td>
-                      <td className="px-4 py-3 text-center flex justify-center gap-2">
-                        <button onClick={() => abrirEdicion(usu)} className="p-1.5 bg-blue-600/20 text-blue-400 hover:bg-blue-600 hover:text-white rounded transition-colors cursor-pointer" title="Editar">
-<Pencil size={15} strokeWidth={1.75} />
-</button>
-                        <button onClick={() => eliminarUsuario(usu.id)} className="p-1.5 bg-red-600/20 text-red-400 hover:bg-red-600 hover:text-white rounded transition-colors cursor-pointer" title="Eliminar">
-<Trash2 size={15} strokeWidth={1.75} />
-</button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+  return (
+    <div className="animate-fade-in max-w-3xl mx-auto space-y-5 text-slate-200">
+      <Encabezado titulo={usuario ? 'Editar usuario' : 'Nuevo usuario'} descripcion={usuario ? nombreCompleto(usuario) : 'Crea la cuenta con la que la persona va a entrar al portal.'} />
+      <form onSubmit={guardar} className="bg-slate-800 rounded-2xl border border-slate-700 p-5 sm:p-6 space-y-6">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <Campo id="usuario-nombre" etiqueta="Nombre"><input id="usuario-nombre" type="text" required autoComplete="off" value={datos.nombre} onChange={cambiar('nombre')} className={CAMPO} /></Campo>
+          <Campo id="usuario-paterno" etiqueta="Apellido paterno"><input id="usuario-paterno" type="text" required autoComplete="off" value={datos.paterno} onChange={cambiar('paterno')} className={CAMPO} /></Campo>
+          <Campo id="usuario-materno" etiqueta="Apellido materno"><input id="usuario-materno" type="text" autoComplete="off" value={datos.materno} onChange={cambiar('materno')} className={CAMPO} /></Campo>
         </div>
-      </div>
+        {cambiaNombre && (
+          <p role="status" className="text-sm text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-4 py-3">
+            Si cambias el nombre o el apellido paterno, esta persona dejará de ver las solicitudes que ya tenía: quedan guardadas con el nombre anterior.
+          </p>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Campo id="usuario-username" etiqueta="Usuario para entrar"><input id="usuario-username" type="text" required autoComplete="off" autoCapitalize="none" spellCheck="false" placeholder="Por ejemplo, jperez" value={datos.username} onChange={cambiar('username')} className={CAMPO} /></Campo>
+          <Campo id="usuario-clave" etiqueta="Contraseña" ayuda={usuario ? 'Déjala en blanco para no cambiarla. Si la cambias, se cierran sus sesiones abiertas.' : undefined}>
+            <input id="usuario-clave" type="password" required={!usuario} autoComplete="new-password" value={datos.password} onChange={cambiar('password')} className={CAMPO} />
+          </Campo>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <Campo id="usuario-nivel" etiqueta="Tipo de cuenta" ayuda={datos.nivel === 'CLIENTE' ? 'Reporta y ve solo sus solicitudes.' : 'Atiende tickets y administra el portal.'}>
+            <select id="usuario-nivel" value={datos.nivel} onChange={cambiar('nivel')} className={CAMPO}>
+              <option value="CLIENTE">Cliente</option>
+              <option value="ADMINISTRADOR">Administrador</option>
+            </select>
+          </Campo>
+          <Campo id="usuario-campana" etiqueta="Campaña o área">
+            <select id="usuario-campana" value={datos.campana} onChange={cambiar('campana')} className={CAMPO}>
+              {opcionesCampana.map(c => <option key={c} value={c}>{AREAS.includes(c) ? textoDeCatalogo(c) : c}</option>)}
+            </select>
+          </Campo>
+          <Campo id="usuario-estatus" etiqueta="Estado" ayuda={datos.estatus === 'BAJA' ? 'No podrá entrar al portal.' : undefined}>
+            <select id="usuario-estatus" value={datos.estatus} onChange={cambiar('estatus')} className={CAMPO}>
+              <option value="ACTIVO">Activo</option>
+              <option value="BAJA">Baja</option>
+            </select>
+          </Campo>
+        </div>
+
+        {datos.nivel === 'ADMINISTRADOR' && (
+          <fieldset>
+            <legend className={ETIQUETA}>Grupos que atiende</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 bg-slate-900 border border-slate-700 rounded-lg p-2 max-h-52 overflow-y-auto">
+              {grupos.length === 0 && <p className="text-sm text-slate-400 px-2 py-1.5">Todavía no hay grupos.</p>}
+              {grupos.map(g => (
+                <label key={g} className="flex items-center gap-2.5 px-2 py-1.5 rounded-md hover:bg-slate-800 cursor-pointer text-sm text-slate-200 min-w-0">
+                  <input type="checkbox" checked={datos.gruposAsignados.includes(g)} onChange={() => alternarGrupo(g)} className="accent-indigo-500 w-4 h-4 shrink-0 cursor-pointer" />
+                  <span className="truncate">{textoDeCatalogo(g)}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+
+        <div className="flex justify-end gap-2 pt-5 border-t border-slate-700">
+          <button type="button" onClick={onCancelar} className={BOTON_SECUNDARIO}>Cancelar</button>
+          <button type="submit" disabled={guardando} className={BOTON_PRIMARIO}>{guardando ? 'Guardando…' : usuario ? 'Guardar cambios' : 'Crear usuario'}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function AdminUsuariosView({ grupos = [], campanas = [], usuarios = [], setUsuarios, user }) {
+  const { avisar, confirmar } = useAvisos();
+  const enCelular = usePantallaChica();
+  const [editando, setEditando] = useState(null); // null = lista, 'nuevo' o el usuario
+  const [busqueda, setBusqueda] = useState('');
+  const [tipo, setTipo] = useState('todos');
+
+  if (editando) {
+    return (
+      <FormularioUsuario
+        usuario={editando === 'nuevo' ? null : editando}
+        campanas={campanas}
+        grupos={grupos}
+        onCancelar={() => setEditando(null)}
+        onGuardar={(guardado) => {
+          setUsuarios(prev => (prev.some(u => u.id === guardado.id) ? prev.map(u => (u.id === guardado.id ? guardado : u)) : [...prev, guardado]));
+          setEditando(null);
+        }}
+      />
     );
   }
 
+  const eliminar = async (u) => {
+    if (!(await confirmar(`¿Eliminar a ${nombreCompleto(u)}? Ya no podrá entrar; sus tickets se conservan. Si solo quieres impedirle el acceso, edítalo y ponlo en «Baja».`, { textoConfirmar: 'Eliminar' }))) return;
+    const res = await pedir(`/api/usuarios/${u.id}`, 'DELETE');
+    if (!res.ok) { avisar(res.error, 'error'); return; }
+    setUsuarios(prev => prev.filter(x => x.id !== u.id));
+    avisar(`Se eliminó a ${nombreCompleto(u)}.`, 'exito');
+  };
+
+  const TIPOS = [
+    { clave: 'todos', texto: 'Todos', pasa: () => true },
+    { clave: 'admin', texto: 'Administradores', pasa: esAdministrador },
+    { clave: 'cliente', texto: 'Clientes', pasa: (u) => !esAdministrador(u) }
+  ];
+  const buscado = normalizarTexto(busqueda);
+  const visibles = usuarios
+    .filter(TIPOS.find(t => t.clave === tipo).pasa)
+    .filter(u => !buscado || normalizarTexto([u.nombre, u.paterno, u.materno, u.username, u.campana].join(' ')).includes(buscado))
+    .sort((a, b) => nombreCompleto(a).localeCompare(nombreCompleto(b), 'es'));
+
+  // El usuario para entrar no se repite; el servidor tampoco permite eliminar la cuenta propia
+  const esCuentaPropia = (u) => !!user?.username && normalizarTexto(u.username) === normalizarTexto(user.username);
+  const acciones = (u) => (
+    <div className="flex justify-end">
+      <button type="button" onClick={() => setEditando(u)} title="Editar" aria-label={`Editar a ${nombreCompleto(u)}`} className={BOTON_ICONO}><Pencil size={15} strokeWidth={1.75} /></button>
+      {!esCuentaPropia(u) && (
+        <button type="button" onClick={() => eliminar(u)} title="Eliminar" aria-label={`Eliminar a ${nombreCompleto(u)}`} className={BOTON_ICONO_PELIGRO}><Trash2 size={15} strokeWidth={1.75} /></button>
+      )}
+    </div>
+  );
+  const quien = (u) => (
+    <>
+      <p className="font-medium text-white">{nombreCompleto(u)}</p>
+      <p className="text-xs text-slate-400 mt-0.5 font-mono">{u.username}</p>
+    </>
+  );
+  const nivel = (u) => (esAdministrador(u) ? 'Administrador' : 'Cliente');
+
   return (
-    <div className="animate-fade-in max-w-3xl mx-auto bg-slate-800 rounded-xl shadow-2xl border border-slate-700 text-slate-200 overflow-hidden">
-      <div className="bg-slate-700 py-4 px-6 text-center border-b border-slate-600">
-        <h2 className="text-xl font-semibold tracking-tight text-white tracking-tight">
-          {!usuarioActual ? 'Registrar nuevo usuario' : 'Editar usuario'}
-        </h2>
-      </div>
+    <div className="animate-fade-in max-w-7xl mx-auto space-y-5 text-slate-200">
+      <Encabezado titulo="Usuarios" descripcion="Quién entra al portal y qué puede hacer.">
+        <button type="button" onClick={() => setEditando('nuevo')} className={BOTON_PRIMARIO}><UserPlus size={16} strokeWidth={1.75} aria-hidden="true" /> Nuevo usuario</button>
+      </Encabezado>
 
-      <form onSubmit={guardarUsuario} className="p-8 space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label htmlFor="adminusuarios-campo-1" className="block text-xs font-medium text-slate-300 mb-1">Nombre:</label>
-            <input id="adminusuarios-campo-1" type="text" required value={formNombre} onChange={(e) => setFormNombre(e.target.value)} placeholder="Ej. JUAN" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
+      <div className="bg-slate-800 rounded-2xl border border-slate-700 p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 basis-full sm:basis-64 min-w-0">
+            <Search size={15} strokeWidth={1.75} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" aria-hidden="true" />
+            <input type="text" aria-label="Buscar usuarios" placeholder="Buscar por nombre, usuario o campaña…" autoComplete="off" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} className={`${CAMPO} !pl-9 !py-2`} />
           </div>
-          <div>
-            <label htmlFor="adminusuarios-campo-2" className="block text-xs font-medium text-slate-300 mb-1">Apellido Paterno:</label>
-            <input id="adminusuarios-campo-2" type="text" required value={formPaterno} onChange={(e) => setFormPaterno(e.target.value)} placeholder="Ej. PÉREZ" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
-          </div>
-          <div>
-            <label htmlFor="adminusuarios-campo-3" className="block text-xs font-medium text-slate-300 mb-1">Apellido Materno:</label>
-            <input id="adminusuarios-campo-3" type="text" value={formMaterno} onChange={(e) => setFormMaterno(e.target.value)} placeholder="Ej. LÓPEZ" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="adminusuarios-campo-4" className="block text-xs font-medium text-slate-300 mb-1">Nombre de Usuario (Username):</label>
-            <input id="adminusuarios-campo-4" type="text" required value={formUsername} onChange={(e) => setFormUsername(e.target.value)} placeholder="Ej. jperez" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
-          </div>
-          <div>
-            <label htmlFor="adminusuarios-campo-5" className="block text-xs font-medium text-slate-300 mb-1">Contraseña:</label>
-            <input id="adminusuarios-campo-5" type="password" required={!usuarioActual} value={formPassword} onChange={(e) => setFormPassword(e.target.value)} placeholder={usuarioActual ? "Dejar en blanco para mantener" : "Contraseña"} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white outline-none text-sm" />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div>
-            <label htmlFor="adminusuarios-campo-6" className="block text-xs font-medium text-slate-300 mb-1">Nivel / Rol:</label>
-            <select id="adminusuarios-campo-6" value={formNivel} onChange={(e) => setFormNivel(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none cursor-pointer">
-              <option value="CLIENTE">CLIENTE</option>
-              <option value="ADMINISTRADOR">ADMINISTRADOR</option>
-            </select>
-          </div>
-          <div>
-            <label htmlFor="adminusuarios-campo-7" className="block text-xs font-medium text-slate-300 mb-1">Campaña:</label>
-            <select id="adminusuarios-campo-7" value={formCampana} onChange={(e) => setFormCampana(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none cursor-pointer">
-              {listaCampanas.map((camp, idx) => (
-                <option key={idx} value={camp}>{camp}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="adminusuarios-campo-8" className="block text-xs font-medium text-slate-300 mb-1">Estatus:</label>
-            <select id="adminusuarios-campo-8" value={formEstatus} onChange={(e) => setFormEstatus(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-white text-sm outline-none cursor-pointer">
-              <option value="ACTIVO">ACTIVO</option>
-              <option value="BAJA">BAJA</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="space-y-2 bg-slate-900/50 p-4 rounded-lg border border-slate-700">
-          <label className="block text-xs font-medium text-slate-300">Grupos de Soporte Asignados:</label>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-2">
-            {gruposDisponibles.map((g, idx) => (
-              <label key={idx} className="flex items-center gap-2 cursor-pointer text-sm text-slate-300 hover:text-white">
-                <input type="checkbox" checked={formGrupos.includes(g)} onChange={() => toggleGrupoAsignado(g)} className="accent-blue-500 w-4 h-4 rounded cursor-pointer" />
-                <span className="truncate">{g}</span>
-              </label>
+          <div className="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5" role="group" aria-label="Tipo de cuenta">
+            {TIPOS.map(t => (
+              <button key={t.clave} type="button" onClick={() => setTipo(t.clave)} aria-pressed={tipo === t.clave}
+                className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors cursor-pointer ${tipo === t.clave ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-100'}`}>
+                {t.texto} <span className="text-xs tabular-nums text-slate-400">{usuarios.filter(t.pasa).length}</span>
+              </button>
             ))}
           </div>
         </div>
 
-        <div className="flex justify-end gap-4 pt-4 border-t border-slate-700">
-          <button type="button" onClick={() => setModo('lista')} className="bg-slate-700 hover:bg-slate-600 text-slate-200 px-6 py-2 rounded-lg font-bold border border-slate-600 transition-colors text-sm cursor-pointer">
-            Cancelar
-          </button>
-          <button type="submit" className="bg-blue-600 hover:bg-blue-500 text-white px-8 py-2 rounded-lg shadow-lg font-bold transition-colors text-sm cursor-pointer">
-            Guardar usuario
-          </button>
-        </div>
-      </form>
+        {visibles.length === 0 ? (
+          <EstadoVacio icono={Users} titulo={usuarios.length === 0 ? 'No hay usuarios registrados' : 'Nadie coincide con la búsqueda'} />
+        ) : enCelular ? (
+          <ul className="space-y-2.5">
+            {visibles.map(u => (
+              <li key={u.id} className="flex items-start gap-3 rounded-xl border border-slate-700 bg-slate-900/60 p-3.5">
+                <div className="flex-1 min-w-0">
+                  {quien(u)}
+                  <p className="text-xs text-slate-400 mt-1.5">{nivel(u)} · {nombreSiEstaEnMayusculas(u.campana) || 'Sin campaña'}</p>
+                  <div className="mt-2"><EtiquetaActivo estatus={u.estatus} /></div>
+                </div>
+                {acciones(u)}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="overflow-x-auto border border-slate-700 rounded-xl">
+            <table className="w-full text-left text-sm text-slate-300">
+              <thead className="bg-slate-700/60 text-slate-300 text-xs">
+                <tr>
+                  <th scope="col" className="px-4 py-3 font-medium">Nombre</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Tipo</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Campaña</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Grupos</th>
+                  <th scope="col" className="px-4 py-3 font-medium">Estado</th>
+                  <th scope="col" className="px-4 py-3"><span className="sr-only">Editar o eliminar</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-700">
+                {visibles.map(u => (
+                  <tr key={u.id} className="hover:bg-slate-700/40 transition-colors">
+                    <td className="px-4 py-2.5">{quien(u)}</td>
+                    <td className="px-4 py-2.5">{nivel(u)}</td>
+                    <td className="px-4 py-2.5">{AREAS.includes(u.campana) ? textoDeCatalogo(u.campana) : u.campana || '—'}</td>
+                    <td className="px-4 py-2.5 max-w-64">{esAdministrador(u) && u.gruposAsignados?.length > 0 ? u.gruposAsignados.map(textoDeCatalogo).join(', ') : '—'}</td>
+                    <td className="px-4 py-2.5"><EtiquetaActivo estatus={u.estatus} /></td>
+                    <td className="px-2 py-1.5">{acciones(u)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

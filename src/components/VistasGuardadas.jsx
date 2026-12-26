@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bookmark, Trash2, X } from 'lucide-react';
+import { NOMBRE_FILTRO } from '../utils/estatus';
 
 // Vistas guardadas del listado (filtro + búsqueda + lista/tablero), por usuario y en este navegador.
 const leer = (clave) => {
@@ -39,7 +40,7 @@ export default function VistasGuardadas({ usuario, actual, onAplicar }) {
   };
 
   const descripcion = (v) => {
-    const partes = [v.vista === 'tablero' ? 'Tablero' : 'Lista', String(v.filtroEstatus || 'activos').replace('_', ' ')];
+    const partes = [v.vista === 'tablero' ? 'Tablero' : 'Lista', NOMBRE_FILTRO[v.filtroEstatus || 'activos'] || v.filtroEstatus];
     if (v.busqueda) partes.push(`“${v.busqueda}”`);
     return partes.join(' · ');
   };
@@ -49,10 +50,10 @@ export default function VistasGuardadas({ usuario, actual, onAplicar }) {
       <button
         onClick={() => setAbierto(a => !a)}
         aria-expanded={abierto}
-        className="px-3.5 py-2 rounded-lg bg-slate-900/60 text-slate-300 hover:text-white border border-slate-700 text-xs font-medium flex items-center gap-2 cursor-pointer transition-colors"
+        className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-medium flex items-center gap-2 cursor-pointer transition-colors"
       >
-        <Bookmark size={14} strokeWidth={1.75} /> Vistas
-        {vistas.length > 0 && <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-slate-800 text-slate-300">{vistas.length}</span>}
+        <Bookmark size={15} strokeWidth={1.75} aria-hidden="true" /> Vistas
+        {vistas.length > 0 && <span className="px-1.5 py-0.5 rounded-full text-[11px] bg-slate-700 text-slate-200">{vistas.length}</span>}
       </button>
 
       {abierto && (

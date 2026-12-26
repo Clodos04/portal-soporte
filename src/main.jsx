@@ -16,6 +16,19 @@ window.fetch = async (...args) => {
   return res;
 };
 
+// Después de publicar una versión nueva, una pestaña que seguía abierta pide archivos que ya no existen: se recarga sola.
+// Si acaba de recargarse por lo mismo ya no insiste, y la pantalla muestra el aviso de error.
+window.addEventListener('vite:preloadError', (evento) => {
+  let ultima = 0;
+  try {
+    ultima = Number(sessionStorage.getItem('sav_recarga')) || 0;
+    if (Date.now() - ultima < 30000) return;
+    sessionStorage.setItem('sav_recarga', String(Date.now()));
+  } catch (e) { return; } // sin almacenamiento no hay forma de evitar un ciclo de recargas
+  evento.preventDefault();
+  window.location.reload();
+});
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <AvisosProvider>

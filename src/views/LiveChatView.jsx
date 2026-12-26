@@ -1,12 +1,17 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Headset, Repeat2 } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Headset, Repeat2, SendHorizontal, ChevronRight, CheckCircle2, MessageSquare, Lock } from 'lucide-react';
 import RespuestasRapidas from '../components/RespuestasRapidas';
 import AdjuntosTicket from '../components/AdjuntosTicket';
+import EtiquetaEstatus from '../components/EtiquetaEstatus';
+import { EstadoVacio, Esqueleto } from '../components/Estados';
+import { useAvisos } from '../components/Avisos';
 import { sinEmojis, nombrePresentable, nombreSiEstaEnMayusculas } from '../utils/texto';
+import { esTicketCerrado } from '../utils/sla';
 import { reportesPreviosDelEquipo, esEquipoReincidente, DIAS_REINCIDENCIA } from '../utils/reincidencia';
 
-// Funciones sin estado: fuera del componente no se recrean en cada render, así el efecto que sincroniza el chat
-// no las necesita como dependencia (como dependencia, el efecto se repetiría en cada render).
+const MENSAJE_SOLUCIONADO = '¡Ya quedó solucionado, muchas gracias!';
+
+// Separa lo que se lee del mensaje de las marcas que manda el asistente: [[OPCIONES:a|b]] y [[IMAGEN:/api/…]]
 const extraerTextoYOpciones = (textoCrudo = '') => {
   let texto = String(textoCrudo);
   // Imagen de apoyo del consejo (solo rutas del propio portal)
@@ -36,163 +41,143 @@ const reproducirAlertaChat = (remitente, textoMensaje) => {
   }
 };
 
-function LiveChatView({ folio, user, onFinalizarChat, onAbrirModalEdicion, ticket, onTomarTicket, senalActualizacion = 0, tickets = [] }) {
+const mismaPersona = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+function LiveChatView({
+  folio, user, ticket, tickets = [], estadisticasEncuestas = [], senalActualizacion = 0,
+  onFinalizarChat, onAbrirTicket, onTomarTicket, onNuevaSolicitud, onCalificar
+}) {
+  const { avisar } = useAvisos();
   const [mensajes, setMensajes] = useState([]);
+  const [cargando, setCargando] = useState(true);
   const [nuevoMensaje, setNuevoMensaje] = useState('');
-  const [conectado, setConectado] = useState(false);
-  const [nombreTecnico, setNombreTecnico] = useState('');
-  const [enviandoOpcion, setEnviandoOpcion] = useState(false);
-  
-  const cantidadMensajesPrevios = useRef(0);
-  const chatEndRef = useRef(null);
+  const [enviando, setEnviando] = useState(false);
 
-  useEffect(() => {
-    if (!folio) return;
+  const cuantosHabia = useRef(0);
+  const listaRef = useRef(null);
+  const yaSeMostro = useRef(false);
+  const miNombre = user?.name;
 
-    const sincronizarChatYTicket = async () => {
-      try {
-        if (ticket && ticket.tecnico && ticket.tecnico !== 'Sin Asignar') {
-          setConectado(true);
-          setNombreTecnico(ticket.tecnico);
-        }
-
-        const response = await fetch(`/api/chat/${folio}`);
-        const data = await response.json();
-        
-        if (Array.isArray(data)) {
-          if (cantidadMensajesPrevios.current > 0 && data.length > cantidadMensajesPrevios.current) {
-            const ultimoMensaje = data[data.length - 1];
-            if (ultimoMensaje.remitente !== user?.name) {
-              reproducirAlertaChat(ultimoMensaje.remitente, ultimoMensaje.texto);
-            }
-          }
-          cantidadMensajesPrevios.current = data.length;
-          setMensajes(data);
-        }
-      } catch (error) {
-        console.error('Error al sincronizar sala de chat:', error);
-      }
-    };
-
-    sincronizarChatYTicket();
-    const respaldo = setInterval(sincronizarChatYTicket, 30000);
-    return () => clearInterval(respaldo);
-  }, [folio, user, ticket, senalActualizacion]);
-
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [mensajes.length]);
-
-  const enviarTextoAlChat = async (textoAEnviar) => {
-    if (!textoAEnviar || !textoAEnviar.trim() || enviandoOpcion) return;
-    setEnviandoOpcion(true);
-
-    const mensajeData = {
-      folio: folio,
-      remitente: user?.name || 'Usuario',
-      texto: textoAEnviar.trim(),
-      hora: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-
+  // Trae los mensajes y suena si llegó uno de otra persona. Devuelve true si se pudieron leer.
+  const traerMensajes = useCallback(async ({ sonar = true } = {}) => {
     try {
-      const response = await fetch('/api/chat', {
+      const res = await fetch(`/api/chat/${encodeURIComponent(folio)}`);
+      const datos = await res.json();
+      if (!res.ok || !Array.isArray(datos)) return false;
+      if (sonar && cuantosHabia.current > 0 && datos.length > cuantosHabia.current) {
+        const ultimo = datos[datos.length - 1];
+        if (!mismaPersona(ultimo.remitente, miNombre)) reproducirAlertaChat(ultimo.remitente, ultimo.texto);
+      }
+      cuantosHabia.current = datos.length;
+      setMensajes(datos);
+      return true;
+    } catch (error) {
+      console.error('Error al leer el chat:', error);
+      return false;
+    }
+  }, [folio, miNombre]);
+
+  // Se actualiza al instante con cada aviso en vivo; cada 30 s se revisa por si se perdió alguno
+  useEffect(() => {
+    if (!folio) { setCargando(false); return; }
+    traerMensajes().then(() => setCargando(false));
+    const respaldo = setInterval(traerMensajes, 30000);
+    return () => clearInterval(respaldo);
+  }, [folio, senalActualizacion, traerMensajes]);
+
+  // Baja al último mensaje dentro del cuadro del chat (sin mover la página). Si se está leyendo más arriba no se interrumpe,
+  // salvo que el mensaje nuevo sea propio.
+  useEffect(() => {
+    const lista = listaRef.current;
+    if (!lista || mensajes.length === 0) return;
+    const primeraVez = !yaSeMostro.current;
+    yaSeMostro.current = true;
+    const faltaParaElFinal = lista.scrollHeight - lista.scrollTop - lista.clientHeight;
+    const ultimoEsMio = mismaPersona(mensajes[mensajes.length - 1].remitente, miNombre);
+    if (primeraVez || ultimoEsMio || faltaParaElFinal < lista.clientHeight) {
+      lista.scrollTo({ top: lista.scrollHeight, behavior: primeraVez ? 'auto' : 'smooth' });
+    }
+  }, [mensajes, miNombre]);
+
+  const enviarTexto = async (texto) => {
+    const limpio = String(texto || '').trim();
+    if (!limpio || enviando) return;
+    setEnviando(true);
+    try {
+      const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(mensajeData)
+        body: JSON.stringify({ folio, remitente: miNombre || 'Usuario', texto: limpio })
       });
-
-      if (response.ok) {
-        setNuevoMensaje('');
-        const res = await fetch(`/api/chat/${folio}`);
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          cantidadMensajesPrevios.current = data.length;
-          setMensajes(data);
-        }
+      if (!res.ok) {
+        const datos = await res.json().catch(() => ({}));
+        avisar(datos.error || 'No se pudo enviar el mensaje. Tu texto sigue en el cuadro.', 'error');
+        return;
       }
+      setNuevoMensaje(actual => (actual.trim() === limpio ? '' : actual));
+      await traerMensajes({ sonar: false });
     } catch (error) {
       console.error('Error al enviar mensaje:', error);
+      avisar('No se pudo enviar el mensaje. Revisa tu conexión; tu texto sigue en el cuadro.', 'error');
     } finally {
-      setEnviandoOpcion(false);
+      setEnviando(false);
     }
   };
 
-  const enviarMensaje = (e) => {
+  const enviarFormulario = (e) => {
     e.preventDefault();
-    enviarTextoAlChat(nuevoMensaje);
+    enviarTexto(nuevoMensaje);
   };
 
   const esSoporte = user?.role === 'support';
+  const tecnico = ticket?.tecnico && !mismaPersona(ticket.tecnico, 'Sin Asignar') ? ticket.tecnico : '';
+  const cerrado = !!ticket && esTicketCerrado(ticket);
+  const esMiSolicitud = !esSoporte || mismaPersona(ticket?.creador, miNombre);
   const previosEquipo = esSoporte && ticket ? reportesPreviosDelEquipo(ticket, tickets) : null;
-  const sinAsignar = !ticket?.tecnico || ticket?.tecnico === 'Sin Asignar';
+  const yaCalificado = estadisticasEncuestas.some(e => String(e.folio || '').trim() === String(folio || '').trim());
 
-  // ==============================================================================
-  // NUEVA LÓGICA DE OPCIONES: Solo desaparecen si el usuario interactúa
-  // ==============================================================================
-  const ultimoMensajeSistema = [...mensajes].reverse().find(m => m.remitente === 'Sistema');
-  const opcionesExtraidas = ultimoMensajeSistema ? extraerTextoYOpciones(ultimoMensajeSistema.texto).opciones : [];
+  // Las opciones del asistente se muestran a quien reportó hasta que contesta
+  const indiceSistema = mensajes.findLastIndex(m => m.remitente === 'Sistema');
+  const yaContesto = mensajes.slice(indiceSistema + 1).some(m => !mismaPersona(m.remitente, tecnico));
+  const opciones = indiceSistema >= 0 && !yaContesto && !cerrado && esMiSolicitud
+    ? extraerTextoYOpciones(mensajes[indiceSistema].texto).opciones : [];
 
-  let opcionesActivas = [];
-  if (opcionesExtraidas.length > 0) {
-    const indiceUltimoSistema = mensajes.lastIndexOf(ultimoMensajeSistema);
-    const mensajesDespuesDelSistema = mensajes.slice(indiceUltimoSistema + 1);
-    
-    // Verificamos si el CLIENTE (o sea, el creador que no es de soporte) ya habló después del bot
-    const elClienteYaContesto = mensajesDespuesDelSistema.some(m => m.remitente !== 'Sistema' && m.remitente !== nombreTecnico);
-    
-    if (!elClienteYaContesto) {
-      opcionesActivas = opcionesExtraidas;
-    }
-  }
+  const situacion = cerrado ? (tecnico ? `Atendida por ${nombrePresentable(tecnico)}` : 'Solicitud cerrada')
+    : tecnico ? `${esMiSolicitud ? 'Te atiende' : 'La atiende'} ${nombrePresentable(tecnico)}`
+      : 'En espera de un técnico';
+  const boton = 'px-3.5 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap';
+  const botonSecundario = `${boton} bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700`;
 
   return (
-    <div className="animate-fade-in max-w-4xl mx-auto bg-slate-900 rounded-3xl shadow-2xl border border-slate-700 text-slate-200 overflow-hidden flex flex-col h-[78vh]">
-      
-      {/* Cabecera del Chat */}
-      <div className="bg-slate-800 p-5 border-b border-slate-700 flex justify-between items-center shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center text-indigo-300 font-bold">
-              <Headset size={18} strokeWidth={1.75} />
-            </div>
-            <span className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-slate-900 ${conectado ? 'bg-emerald-500' : 'bg-amber-500'}`}></span>
+    <div className="max-w-4xl mx-auto bg-slate-900 rounded-2xl shadow-xl border border-slate-700 text-slate-200 overflow-hidden flex flex-col h-[calc(100dvh-7rem)] min-h-[26rem]">
+      <div className="bg-slate-800 px-4 sm:px-5 py-4 border-b border-slate-700 flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="w-10 h-10 rounded-xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center text-indigo-300 shrink-0">
+            <Headset size={18} strokeWidth={1.75} />
           </div>
-          <div>
-            <h2 className="text-sm font-medium text-white">Sala de Atención en Vivo - Folio #{folio || 'S/N'}</h2>
-            <p className="text-xs text-slate-400">
-              {conectado ? `Conectado con Soporte Técnico (${nombrePresentable(nombreTecnico)})` : 'Diagnóstico interactivo en curso / En espera de técnico…'}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <h1 className="text-base font-semibold text-white tracking-tight">Chat del folio #{folio || 'S/N'}</h1>
+              {ticket && <EtiquetaEstatus estatus={ticket.estatus} />}
+            </div>
+            <p className="text-xs text-slate-400 mt-0.5 truncate">
+              {situacion}{ticket?.asunto ? ` · ${ticket.asunto}` : ''}
             </p>
           </div>
         </div>
 
-        <div className="flex gap-2 items-center">
-          {esSoporte && sinAsignar && ticket && (
-            <button 
-              type="button"
-              onClick={() => onTomarTicket(ticket.folio)}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold shadow-lg transition-colors cursor-pointer flex items-center gap-1.5"
-            >
+        <div className="flex flex-wrap gap-2 items-center">
+          {esSoporte && ticket && !cerrado && !tecnico && (
+            <button type="button" onClick={() => onTomarTicket(ticket.folio)} className={`${boton} bg-indigo-600 hover:bg-indigo-500 text-white`}>
               Tomar ticket
             </button>
           )}
-
           {esSoporte && ticket && (
-            <button 
-              type="button"
-              onClick={() => onAbrirModalEdicion(ticket)}
-              className="px-4 py-2 bg-red-600/20 hover:bg-red-600 text-red-400 hover:text-white rounded-xl text-xs font-bold border border-red-500/30 transition-colors cursor-pointer"
-            >
-              Cerrar ticket
+            <button type="button" onClick={() => onAbrirTicket(ticket, { cerrar: !cerrado })} className={botonSecundario}>
+              {cerrado ? 'Ver ticket' : 'Cerrar ticket'}
             </button>
           )}
-
-          <button 
-            type="button"
-            onClick={onFinalizarChat}
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xl text-xs font-bold border border-slate-700 transition-colors cursor-pointer"
-          >
-            Finalizar y salir
-          </button>
+          <button type="button" onClick={onFinalizarChat} className={botonSecundario}>Salir del chat</button>
         </div>
       </div>
 
@@ -208,27 +193,32 @@ function LiveChatView({ folio, user, onFinalizarChat, onAbrirModalEdicion, ticke
 
       <AdjuntosTicket folio={folio} esAdmin={esSoporte} senal={senalActualizacion} />
 
-      {/* Cuerpo de Mensajes */}
-      <div className="flex-1 p-6 overflow-y-auto space-y-4 bg-slate-950/60">
-        {mensajes.map((m, idx) => {
-          const esCliente = m.remitente === user?.name;
+      <div ref={listaRef} className="flex-1 min-h-0 p-4 sm:p-6 overflow-y-auto space-y-4 bg-slate-950/60" role="log" aria-label="Mensajes">
+        {cargando ? (
+          <div className="space-y-4" role="status" aria-label="Cargando mensajes">
+            <Esqueleto className="h-20 w-3/4" />
+            <Esqueleto className="h-12 w-1/2 ml-auto" />
+            <Esqueleto className="h-16 w-2/3" />
+          </div>
+        ) : mensajes.length === 0 ? (
+          <EstadoVacio icono={MessageSquare} titulo="Aún no hay mensajes" descripcion="Lo que escribas aquí le llega al instante a la otra persona." />
+        ) : mensajes.map((m, idx) => {
+          const esMio = mismaPersona(m.remitente, miNombre);
           const esSistema = m.remitente === 'Sistema';
           const { textoLimpio, imagen } = extraerTextoYOpciones(m.texto);
 
           return (
-            <div key={idx} className={`flex flex-col ${esCliente ? 'items-end' : 'items-start'}`}>
-              <div className="flex items-center gap-2 mb-1">
-                <span className="text-xs font-bold text-slate-400">
-                  {esSistema ? 'Asistente TI (Sistema)' : nombreSiEstaEnMayusculas(m.remitente)}
-                </span>
-                <span className="text-[11px] text-slate-400">{m.hora}</span>
+            <div key={m.id ?? idx} className={`flex flex-col ${esMio ? 'items-end' : 'items-start'}`}>
+              <div className="flex items-center gap-2 mb-1 text-xs text-slate-400">
+                <span className="font-medium">{esSistema ? 'Asistente TI' : esMio ? 'Tú' : nombreSiEstaEnMayusculas(m.remitente)}</span>
+                <span className="tabular-nums">{m.hora}</span>
               </div>
-              <div className={`p-4 rounded-2xl max-w-2xl text-sm shadow-md whitespace-pre-line leading-relaxed ${
-                esCliente 
-                  ? 'bg-indigo-600 text-white rounded-tr-none' 
-                  : esSistema 
-                    ? 'bg-slate-800/95 text-indigo-200 border border-indigo-500/40 rounded-tl-none' 
-                    : 'bg-slate-800 text-slate-200 border border-slate-700 rounded-tl-none'
+              <div className={`px-4 py-3 rounded-2xl max-w-[min(42rem,92%)] text-sm whitespace-pre-line break-words leading-relaxed ${
+                esMio
+                  ? 'bg-indigo-600 text-white rounded-tr-md'
+                  : esSistema
+                    ? 'bg-slate-800 text-slate-200 border border-indigo-500/30 rounded-tl-md'
+                    : 'bg-slate-800 text-slate-200 border border-slate-700 rounded-tl-md'
               }`}>
                 {sinEmojis(textoLimpio)}
                 {imagen && (
@@ -240,63 +230,77 @@ function LiveChatView({ folio, user, onFinalizarChat, onAbrirModalEdicion, ticke
             </div>
           );
         })}
-        <div ref={chatEndRef} />
       </div>
 
-      {opcionesActivas.length > 0 && (
-        <div className="p-4 bg-slate-900/95 border-t border-indigo-500/30 space-y-2 shrink-0 animate-fade-in">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-indigo-400">
-              Selecciona una opción para continuar:
-            </span>
-            <button
-              type="button"
-              disabled={enviandoOpcion}
-              onClick={() => enviarTextoAlChat('¡Ya quedó solucionado, muchas gracias!')}
-              className="text-xs font-bold text-emerald-400 hover:text-emerald-300 underline cursor-pointer"
-            >
-              ¿Ya se solucionó el problema? Clic aquí
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 gap-2">
-            {opcionesActivas.map((opcion, index) => (
+      {opciones.length > 0 && (
+        <div className="px-4 py-3 bg-slate-900 border-t border-slate-700 space-y-2.5 shrink-0 max-h-[45%] overflow-y-auto animate-fade-in">
+          <p className="text-xs font-medium text-slate-300">Elige la opción que más se parezca a lo que pasa:</p>
+          <div className="grid gap-2">
+            {opciones.map(opcion => (
               <button
-                key={index}
+                key={opcion}
                 type="button"
-                disabled={enviandoOpcion}
-                onClick={() => enviarTextoAlChat(opcion)}
-                className="w-full p-3 rounded-xl bg-slate-800 hover:bg-indigo-600/30 text-slate-200 hover:text-white border border-slate-700 hover:border-indigo-500 text-left text-xs font-semibold transition-colors flex items-center justify-between group cursor-pointer shadow-sm disabled:opacity-50"
+                disabled={enviando}
+                onClick={() => enviarTexto(opcion)}
+                className="group w-full px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-indigo-600/20 text-slate-200 border border-slate-700 hover:border-indigo-500/60 text-left text-sm transition-colors flex items-center justify-between gap-3 cursor-pointer disabled:opacity-50"
               >
                 <span>{sinEmojis(opcion)}</span>
-                <span className="text-indigo-400 group-hover:translate-x-1 transition-transform font-bold ml-2 shrink-0">
-                  Elegir ➔
-                </span>
+                <ChevronRight size={16} strokeWidth={2} className="shrink-0 text-slate-500 group-hover:text-indigo-300" aria-hidden="true" />
               </button>
             ))}
+            <button
+              type="button"
+              disabled={enviando}
+              onClick={() => enviarTexto(MENSAJE_SOLUCIONADO)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-left text-sm font-medium transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <CheckCircle2 size={16} strokeWidth={1.75} className="shrink-0" aria-hidden="true" /> Ya se solucionó
+            </button>
           </div>
         </div>
       )}
 
-      {/* Barra de Escritura */}
-      <form onSubmit={enviarMensaje} className="p-4 bg-slate-800 border-t border-slate-700 flex gap-3 shrink-0">
+      {cerrado && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 sm:px-5 py-3 bg-slate-800 border-t border-slate-700 shrink-0" role="status">
+          <Lock size={16} strokeWidth={1.75} className="shrink-0 text-slate-400" aria-hidden="true" />
+          <p className="flex-1 min-w-[14rem] text-sm text-slate-300">
+            {esSoporte ? 'Este ticket está cerrado: el asistente ya no contesta aquí.' : 'Esta solicitud está cerrada. Si el problema sigue, crea una nueva para que se atienda.'}
+          </p>
+          {!esSoporte && (
+            <div className="flex flex-wrap gap-2">
+              {!yaCalificado && onCalificar && (
+                <button type="button" onClick={() => onCalificar(ticket)} className={botonSecundario}>Calificar atención</button>
+              )}
+              {onNuevaSolicitud && (
+                <button type="button" onClick={onNuevaSolicitud} className={`${boton} bg-indigo-600 hover:bg-indigo-500 text-white`}>Nueva solicitud</button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      <form onSubmit={enviarFormulario} className="p-3 sm:p-4 bg-slate-800 border-t border-slate-700 flex gap-2 sm:gap-3 shrink-0">
         {esSoporte && <RespuestasRapidas ticket={ticket} onElegir={(texto) => setNuevoMensaje(texto)} />}
-        <input aria-label="Escribe un mensaje" 
+        <input
+          aria-label="Escribe un mensaje"
           type="text"
-          placeholder="O escribe algún comentario adicional aquí…"
+          maxLength={2000}
+          autoComplete="off"
+          placeholder={opciones.length > 0 ? 'O escribe con tus palabras…' : 'Escribe un mensaje…'}
           value={nuevoMensaje}
           onChange={(e) => setNuevoMensaje(e.target.value)}
-          className="flex-1 px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm outline-none focus:border-indigo-500"
+          className="flex-1 min-w-0 px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm outline-none focus:border-indigo-500"
         />
-        <button 
+        <button
           type="submit"
-          disabled={enviandoOpcion}
-          className="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs rounded-xl shadow-lg transition-colors cursor-pointer disabled:opacity-50"
+          disabled={enviando || !nuevoMensaje.trim()}
+          aria-label="Enviar"
+          className="px-4 sm:px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-sm rounded-xl transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-2 shrink-0"
         >
-          Enviar ➔
+          <SendHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
+          <span className="hidden sm:inline">Enviar</span>
         </button>
       </form>
-
     </div>
   );
 }

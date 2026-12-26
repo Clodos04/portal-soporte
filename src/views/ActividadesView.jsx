@@ -1,22 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { io } from 'socket.io-client';
 import { ClipboardCheck, Plus, Trash2, Pencil, X, CalendarDays, UserRound, Check } from 'lucide-react';
-import { EstadoVacio } from '../components/Estados';
+import { EstadoVacio, Esqueleto } from '../components/Estados';
 import { useAvisos } from '../components/Avisos';
-import EscCierra from '../components/EscCierra';
+import Encabezado from '../components/Encabezado';
+import Ventana from '../components/Ventana';
+import { fechaLegible } from '../utils/fechas';
+import { nombrePresentable, normalizarTexto } from '../utils/texto';
+import { BOTON_PRIMARIO, BOTON_SECUNDARIO, BOTON_ICONO, BOTON_ICONO_PELIGRO, CAMPO, ETIQUETA } from '../utils/estilos';
 
 // Actividades: listas de tareas (checklist) que un técnico le asigna a otro (o a sí mismo).
 // Solo la ve soporte. El asignado marca los pasos; quien la creó la edita o la elimina.
 
 const hoyISO = () => new Date().toLocaleDateString('en-CA');
 const soloFecha = (v) => (v ? String(v).slice(0, 10) : '');
-const formatoFecha = (v) => {
-  const f = soloFecha(v);
-  if (!f) return '';
-  const [a, m, d] = f.split('-');
-  return `${d}/${m}/${a}`;
-};
-
 const FORM_VACIO = { id: null, titulo: '', descripcion: '', asignado_a: '', fecha_limite: '', items: [{ id: null, texto: '' }] };
 
 function ActividadesView({ user, usuarios = [] }) {
@@ -27,23 +24,33 @@ function ActividadesView({ user, usuarios = [] }) {
   const [form, setForm] = useState(null);
   const [guardando, setGuardando] = useState(false);
 
+  // Las actividades se ligan al técnico por su nombre («ANA LOPEZ»). Las que se asignaron antes quedaron guardadas
+  // con el usuario («ana»), así que se reconocen las dos formas.
+  const personas = useMemo(() => usuarios
+    .map(u => ({ ...u, completo: `${u.nombre || ''} ${u.paterno || ''}`.trim() || u.username }))
+    .filter(u => u.completo), [usuarios]);
   const tecnicos = useMemo(
-    () => usuarios.filter(u => (u.nivel || '').toUpperCase().includes('ADMIN') && (u.estatus || 'ACTIVO') === 'ACTIVO').map(u => u.name || u.username).filter(Boolean),
-    [usuarios]
+    () => personas.filter(u => (u.nivel || '').toUpperCase().includes('ADMIN') && (u.estatus || 'ACTIVO') === 'ACTIVO').map(u => u.completo),
+    [personas]
   );
+  const nombreDe = useCallback((guardado) => personas.find(u => normalizarTexto(u.username) === normalizarTexto(guardado))?.completo || guardado, [personas]);
   const yo = user?.name || '';
+  const miUsuario = user?.username || '';
+  const soyYo = useCallback((guardado) => !!guardado && [yo, miUsuario].some(n => normalizarTexto(n) === normalizarTexto(guardado)), [yo, miUsuario]);
 
   const cargar = useCallback(async () => {
     try {
       const res = await fetch('/api/actividades');
       const data = await res.json();
-      if (Array.isArray(data)) setActividades(data);
+      if (!res.ok || !Array.isArray(data)) throw new Error('Respuesta inesperada del servidor');
+      setActividades(data);
     } catch (e) {
       console.error('Error al cargar actividades:', e);
+      avisar('No se pudieron cargar las actividades. Revisa tu conexión.', 'error');
     } finally {
       setCargando(false);
     }
-  }, []);
+  }, [avisar]);
 
   useEffect(() => {
     cargar();
@@ -51,24 +58,24 @@ function ActividadesView({ user, usuarios = [] }) {
     const socket = io();
     socket.on('actividadesCambio', (d) => {
       cargar();
-      if (d && d.accion === 'asignada' && d.asignado_a === yo) avisar(`Te asignaron una actividad: ${d.titulo}`, 'info');
+      if (d && d.accion === 'asignada' && soyYo(d.asignado_a)) avisar(`Te asignaron una actividad: ${d.titulo}`, 'info');
     });
     return () => socket.disconnect();
-  }, [cargar, yo, avisar]);
+  }, [cargar, soyYo, avisar]);
 
   const visibles = useMemo(() => {
-    if (filtro === 'mias') return actividades.filter(a => a.asignado_a === yo && !a.fecha_completada);
+    if (filtro === 'mias') return actividades.filter(a => soyYo(a.asignado_a) && !a.fecha_completada);
     if (filtro === 'creadas') return actividades.filter(a => a.creado_por === yo && !a.fecha_completada);
     if (filtro === 'completadas') return actividades.filter(a => a.fecha_completada);
     return actividades.filter(a => !a.fecha_completada);
-  }, [actividades, filtro, yo]);
+  }, [actividades, filtro, yo, soyYo]);
 
   const conteos = useMemo(() => ({
-    mias: actividades.filter(a => a.asignado_a === yo && !a.fecha_completada).length,
+    mias: actividades.filter(a => soyYo(a.asignado_a) && !a.fecha_completada).length,
     creadas: actividades.filter(a => a.creado_por === yo && !a.fecha_completada).length,
     todas: actividades.filter(a => !a.fecha_completada).length,
     completadas: actividades.filter(a => a.fecha_completada).length
-  }), [actividades, yo]);
+  }), [actividades, yo, soyYo]);
 
   const marcarPaso = async (act, paso) => {
     const nuevo = !paso.hecho;
@@ -87,9 +94,16 @@ function ActividadesView({ user, usuarios = [] }) {
     cargar();
   };
 
+  // Con algo escrito pregunta antes de descartar
+  const cerrarFormulario = async () => {
+    const antes = form.id ? actividades.find(a => a.id === form.id) : null;
+    const pasos = (lista) => lista.map(i => i.texto.trim()).filter(Boolean).join('\n');
+    const cambio = form.titulo.trim() !== (antes?.titulo || '') || form.descripcion.trim() !== (antes?.descripcion || '') || pasos(form.items) !== pasos(antes?.items || []);
+    if (!cambio || await confirmar('¿Cerrar sin guardar? Se pierde lo que escribiste.', { textoConfirmar: 'Cerrar sin guardar' })) setForm(null);
+  };
   const abrirNueva = () => setForm({ ...FORM_VACIO, asignado_a: yo, items: [{ id: null, texto: '' }] });
   const abrirEditar = (a) => setForm({
-    id: a.id, titulo: a.titulo, descripcion: a.descripcion || '', asignado_a: a.asignado_a,
+    id: a.id, titulo: a.titulo, descripcion: a.descripcion || '', asignado_a: nombreDe(a.asignado_a),
     fecha_limite: soloFecha(a.fecha_limite), items: a.items.map(i => ({ id: i.id, texto: i.texto }))
   });
 
@@ -121,39 +135,35 @@ function ActividadesView({ user, usuarios = [] }) {
 
   const eliminar = async (a) => {
     if (!await confirmar(`¿Eliminar la actividad «${a.titulo}»?`)) return;
-    const res = await fetch(`/api/actividades/${a.id}`, { method: 'DELETE' });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) return avisar(data.error || 'No se pudo eliminar.', 'error');
-    cargar();
+    try {
+      const res = await fetch(`/api/actividades/${a.id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return avisar(data.error || 'No se pudo eliminar.', 'error');
+      cargar();
+    } catch (e) {
+      avisar('No se pudo conectar con el servidor.', 'error');
+    }
   };
-
-  const campo = 'w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500';
 
   return (
     <div className="animate-fade-in max-w-5xl mx-auto space-y-5 text-slate-200">
-      <div className="bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-lg flex flex-col sm:flex-row justify-between sm:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-white tracking-tight">Actividades</h1>
-          <p className="text-slate-400 text-sm mt-1">Listas de pendientes para el equipo de soporte: asigna una actividad a un técnico y marca cada paso al terminarlo.</p>
-        </div>
-        <button onClick={abrirNueva} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium transition-colors cursor-pointer">
-          <Plus size={16} strokeWidth={2} /> Nueva actividad
-        </button>
-      </div>
+      <Encabezado titulo="Actividades" descripcion="Pendientes del equipo de soporte: asigna una lista a un técnico y marca cada paso al terminarlo.">
+        <button type="button" onClick={abrirNueva} className={BOTON_PRIMARIO}><Plus size={16} strokeWidth={2} aria-hidden="true" /> Nueva actividad</button>
+      </Encabezado>
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filtrar actividades">
+      <div className="flex flex-wrap gap-1" role="group" aria-label="Filtrar actividades">
         {[['mias', 'Asignadas a mí'], ['creadas', 'Las que asigné'], ['todas', 'Todas abiertas'], ['completadas', 'Completadas']].map(([id, texto]) => (
           <button
-            key={id} role="tab" aria-selected={filtro === id} onClick={() => setFiltro(id)}
-            className={`px-3.5 py-1.5 rounded-lg text-sm border transition-colors cursor-pointer ${filtro === id ? 'bg-slate-700 border-slate-500 text-white' : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-slate-200'}`}
+            key={id} type="button" aria-pressed={filtro === id} onClick={() => setFiltro(id)}
+            className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer ${filtro === id ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-700/60'}`}
           >
-            {texto} <span className="ml-1 text-xs text-slate-400 tabular-nums">{conteos[id]}</span>
+            {texto} <span className="ml-1 text-xs tabular-nums opacity-80">{conteos[id]}</span>
           </button>
         ))}
       </div>
 
       {cargando ? (
-        <p className="text-sm text-slate-400 px-1">Cargando actividades…</p>
+        <div className="grid gap-4 md:grid-cols-2" role="status" aria-label="Cargando actividades"><Esqueleto className="h-56" /><Esqueleto className="h-56" /></div>
       ) : visibles.length === 0 ? (
         <div className="bg-slate-800 rounded-2xl border border-slate-700">
           <EstadoVacio
@@ -169,7 +179,8 @@ function ActividadesView({ user, usuarios = [] }) {
             const hechos = a.items.filter(i => i.hecho).length;
             const pct = a.items.length ? Math.round((hechos / a.items.length) * 100) : 0;
             const vencida = !a.fecha_completada && a.fecha_limite && soloFecha(a.fecha_limite) < hoyISO();
-            const puedeMarcar = a.asignado_a === yo || a.creado_por === yo;
+            const esMia = soyYo(a.asignado_a);
+            const puedeMarcar = esMia || a.creado_por === yo;
             const esCreador = a.creado_por === yo;
             return (
               <article key={a.id} className="bg-slate-800 rounded-2xl border border-slate-700 p-5 flex flex-col gap-3">
@@ -180,18 +191,18 @@ function ActividadesView({ user, usuarios = [] }) {
                   </div>
                   {esCreador && (
                     <div className="flex gap-1 shrink-0">
-                      <button onClick={() => abrirEditar(a)} aria-label="Editar actividad" className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-700 cursor-pointer"><Pencil size={15} /></button>
-                      <button onClick={() => eliminar(a)} aria-label="Eliminar actividad" className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-700 cursor-pointer"><Trash2 size={15} /></button>
+                      <button onClick={() => abrirEditar(a)} aria-label="Editar actividad" className={BOTON_ICONO}><Pencil size={15} strokeWidth={1.75} /></button>
+                      <button onClick={() => eliminar(a)} aria-label="Eliminar actividad" className={BOTON_ICONO_PELIGRO}><Trash2 size={15} strokeWidth={1.75} /></button>
                     </div>
                   )}
                 </header>
 
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
-                  <span className="inline-flex items-center gap-1.5"><UserRound size={13} /> {a.asignado_a === yo ? 'Para ti' : a.asignado_a}</span>
-                  {a.creado_por !== a.asignado_a && <span>Asignada por {a.creado_por === yo ? 'ti' : a.creado_por}</span>}
+                  <span className="inline-flex items-center gap-1.5"><UserRound size={13} /> {esMia ? 'Para ti' : nombrePresentable(nombreDe(a.asignado_a))}</span>
+                  {a.creado_por !== nombreDe(a.asignado_a) && <span>Asignada por {a.creado_por === yo ? 'ti' : nombrePresentable(a.creado_por)}</span>}
                   {a.fecha_limite && (
                     <span className={`inline-flex items-center gap-1.5 ${vencida ? 'text-red-400 font-medium' : ''}`}>
-                      <CalendarDays size={13} /> {vencida ? 'Venció el ' : 'Límite: '}{formatoFecha(a.fecha_limite)}
+                      <CalendarDays size={13} /> {vencida ? 'Venció' : 'Límite'}: {fechaLegible(soloFecha(a.fecha_limite)).toLowerCase()}
                     </span>
                   )}
                 </div>
@@ -221,7 +232,7 @@ function ActividadesView({ user, usuarios = [] }) {
                 </ul>
 
                 {a.fecha_completada && (
-                  <p className="text-xs text-emerald-400 inline-flex items-center gap-1.5"><Check size={13} /> Completada el {formatoFecha(a.fecha_completada)}</p>
+                  <p className="text-xs text-emerald-400 inline-flex items-center gap-1.5"><Check size={13} /> Completada: {fechaLegible(soloFecha(a.fecha_completada)).toLowerCase()}</p>
                 )}
               </article>
             );
@@ -230,38 +241,32 @@ function ActividadesView({ user, usuarios = [] }) {
       )}
 
       {form && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" role="dialog" aria-modal="true" aria-label={form.id ? 'Editar actividad' : 'Nueva actividad'}>
-          <EscCierra onCerrar={() => { if (!form.titulo.trim() && !form.descripcion.trim() && form.items.every(i => !i.texto.trim())) setForm(null); }} />
-          <form onSubmit={guardar} className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-slate-800 border border-slate-700 rounded-2xl p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-white">{form.id ? 'Editar actividad' : 'Nueva actividad'}</h2>
-              <button type="button" onClick={() => setForm(null)} aria-label="Cerrar" className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-700 cursor-pointer"><X size={18} /></button>
-            </div>
-
-            <label className="block text-sm text-slate-300">Título
-              <input className={`${campo} mt-1`} value={form.titulo} maxLength={200} autoFocus onChange={e => setForm({ ...form, titulo: e.target.value })} placeholder="Ej. Revisión semanal de diademas" />
+        <Ventana titulo={form.id ? 'Editar actividad' : 'Nueva actividad'} onCerrar={cerrarFormulario} ancho="max-w-lg">
+          <form onSubmit={guardar} className="space-y-4">
+            <label className={ETIQUETA}>Título
+              <input className={`${CAMPO} mt-1.5 font-normal`} value={form.titulo} maxLength={200} autoFocus onChange={e => setForm({ ...form, titulo: e.target.value })} placeholder="Ej. Revisión semanal de diademas" />
             </label>
-            <label className="block text-sm text-slate-300">Detalle (opcional)
-              <textarea className={`${campo} mt-1`} rows={2} value={form.descripcion} onChange={e => setForm({ ...form, descripcion: e.target.value })} />
+            <label className={ETIQUETA}>Detalle (opcional)
+              <textarea className={`${CAMPO} mt-1.5 font-normal`} rows={2} value={form.descripcion} onChange={e => setForm({ ...form, descripcion: e.target.value })} />
             </label>
             <div className="grid sm:grid-cols-2 gap-3">
-              <label className="block text-sm text-slate-300">Asignar a
-                <select className={`${campo} mt-1`} value={form.asignado_a} onChange={e => setForm({ ...form, asignado_a: e.target.value })}>
+              <label className={ETIQUETA}>Asignar a
+                <select className={`${CAMPO} mt-1.5 font-normal`} value={form.asignado_a} onChange={e => setForm({ ...form, asignado_a: e.target.value })}>
                   <option value="">Elige un técnico…</option>
-                  {[...new Set([...tecnicos, form.asignado_a].filter(Boolean))].map(n => <option key={n} value={n}>{n}{n === yo ? ' (yo)' : ''}</option>)}
+                  {[...new Set([...tecnicos, form.asignado_a].filter(Boolean))].map(n => <option key={n} value={n}>{nombrePresentable(n)}{n === yo ? ' (yo)' : ''}</option>)}
                 </select>
               </label>
-              <label className="block text-sm text-slate-300">Fecha límite (opcional)
-                <input type="date" className={`${campo} mt-1`} value={form.fecha_limite} onChange={e => setForm({ ...form, fecha_limite: e.target.value })} />
+              <label className={ETIQUETA}>Fecha límite (opcional)
+                <input type="date" className={`${CAMPO} mt-1.5 font-normal`} value={form.fecha_limite} onChange={e => setForm({ ...form, fecha_limite: e.target.value })} />
               </label>
             </div>
 
             <fieldset className="space-y-2">
-              <legend className="text-sm text-slate-300 mb-1">Pasos de la lista</legend>
+              <legend className={ETIQUETA}>Pasos de la lista</legend>
               {form.items.map((it, idx) => (
                 <div key={idx} className="flex gap-2">
                   <input
-                    className={campo} value={it.texto} maxLength={300} placeholder={`Paso ${idx + 1}`}
+                    className={CAMPO} aria-label={`Paso ${idx + 1}`} value={it.texto} maxLength={300} placeholder={`Paso ${idx + 1}`}
                     onChange={e => setForm({ ...form, items: form.items.map((x, i) => (i === idx ? { ...x, texto: e.target.value } : x)) })}
                     onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setForm({ ...form, items: [...form.items.slice(0, idx + 1), { id: null, texto: '' }, ...form.items.slice(idx + 1)] }); } }}
                   />
@@ -272,11 +277,11 @@ function ActividadesView({ user, usuarios = [] }) {
             </fieldset>
 
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setForm(null)} className="px-4 py-2 rounded-xl text-sm text-slate-300 hover:bg-slate-700 cursor-pointer">Cancelar</button>
-              <button type="submit" disabled={guardando} className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-sm font-medium cursor-pointer">{guardando ? 'Guardando…' : form.id ? 'Guardar cambios' : 'Asignar actividad'}</button>
+              <button type="button" onClick={cerrarFormulario} className={BOTON_SECUNDARIO}>Cancelar</button>
+              <button type="submit" disabled={guardando} className={BOTON_PRIMARIO}>{guardando ? 'Guardando…' : form.id ? 'Guardar cambios' : 'Asignar actividad'}</button>
             </div>
           </form>
-        </div>
+        </Ventana>
       )}
     </div>
   );

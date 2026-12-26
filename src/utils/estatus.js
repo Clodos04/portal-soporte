@@ -6,3 +6,9 @@ export const tipoEstatus = (estatus = '') => {
   if (e.includes('abierto')) return 'abierto';
   return 'otro';
 };
+
+// Los filtros de estado de «Solicitudes», con el nombre que lleva cada pestaña
+export const NOMBRE_FILTRO = {
+  todos: 'Todas', activos: 'Sin cerrar', sin_asignar: 'Sin asignar', mios: 'Mis tickets', mis_grupos: 'Mis grupos',
+  vencidos: 'SLA vencido', por_vencer: 'Por vencer', cerrados: 'Cerradas'
+};
