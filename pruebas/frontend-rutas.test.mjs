@@ -16,7 +16,7 @@ const RUTAS_GENERALES = {
   'live-chat': '#/chat',
   'encuesta-ti': '#/encuesta',
   buzon: '#/buzon',
-  'guia-tickets': '#/guia',
+  ayuda: '#/ayuda',
   actividades: '#/actividades'
 };
 const RUTAS_ADMIN = {
@@ -28,7 +28,7 @@ const RUTAS_ADMIN = {
   'admin-asistente': '#/admin/asistente',
   'centinela-detalles': '#/admin/centinela'
 };
-const SIN_FOLIO = { folioChat: null, folioTicket: null };
+const SIN_FOLIO = { folioChat: null, folioTicket: null, articulo: null };
 
 // Pantallas que la interfaz realmente usa, leídas del código (así una pantalla nueva sin ruta se detecta sola)
 const coincidencias = (texto, regex) => [...texto.matchAll(regex)].map((m) => m[1]);
@@ -81,9 +81,9 @@ describe('construirHash', () => {
   test('un folio con caracteres especiales va y vuelve igual', () => {
     for (const folio of ['A/B', 'con espacio', 'raro?#&=', 'ñandú', '100%', '16102601']) {
       assert.deepEqual(interpretarHash(construirHash('solicitudes', { folioTicket: folio }), CLIENTE),
-        { vista: 'solicitudes', folioChat: null, folioTicket: folio }, folio);
+        { vista: 'solicitudes', folioChat: null, folioTicket: folio, articulo: null }, folio);
       assert.deepEqual(interpretarHash(construirHash('live-chat', { folioChat: folio }), CLIENTE),
-        { vista: 'live-chat', folioChat: folio, folioTicket: null }, folio);
+        { vista: 'live-chat', folioChat: folio, folioTicket: null, articulo: null }, folio);
     }
   });
 });
@@ -117,8 +117,16 @@ describe('interpretarHash', () => {
   });
 
   test('chat y ticket con folio en la dirección', () => {
-    assert.deepEqual(interpretarHash('#/chat/16102601', CLIENTE), { vista: 'live-chat', folioChat: '16102601', folioTicket: null });
-    assert.deepEqual(interpretarHash('#/solicitudes/16102601', CLIENTE), { vista: 'solicitudes', folioChat: null, folioTicket: '16102601' });
+    assert.deepEqual(interpretarHash('#/chat/16102601', CLIENTE), { vista: 'live-chat', folioChat: '16102601', folioTicket: null, articulo: null });
+    assert.deepEqual(interpretarHash('#/solicitudes/16102601', CLIENTE), { vista: 'solicitudes', folioChat: null, folioTicket: '16102601', articulo: null });
+  });
+
+  test('un artículo de ayuda tiene su propia dirección, y la antigua «Guía de ayuda» abre el centro de ayuda', () => {
+    assert.equal(construirHash('ayuda', { articulo: 12 }), '#/ayuda/12');
+    assert.equal(construirHash('ayuda', { articulo: null, folioTicket: '9' }), '#/ayuda');
+    assert.equal(construirHash('inicio', { articulo: 12 }), '#/');
+    assert.deepEqual(interpretarHash('#/ayuda/12', CLIENTE), { vista: 'ayuda', folioChat: null, folioTicket: null, articulo: '12' });
+    assert.deepEqual(interpretarHash('#/guia', CLIENTE), { vista: 'ayuda', ...SIN_FOLIO });
   });
 
   test('#/chat sin folio manda al listado de solicitudes', () => {
@@ -126,7 +134,7 @@ describe('interpretarHash', () => {
     assert.deepEqual(interpretarHash('#/chat/', CLIENTE), { vista: 'solicitudes', ...SIN_FOLIO });
   });
 
-  test('un folio solo se reconoce en chat y solicitudes', () => {
+  test('un folio solo se reconoce en chat, solicitudes y ayuda', () => {
     for (const hash of ['#/nueva/123', '#/buzon/123', '#/admin/reportes/123', '#/solicitudes/1/2', '#/chat/1/2']) {
       assert.deepEqual(interpretarHash(hash, ADMIN), { vista: 'inicio', ...SIN_FOLIO }, hash);
     }
@@ -142,13 +150,13 @@ describe('interpretarHash', () => {
     assert.equal(interpretarHash('#/buzon///', CLIENTE).vista, 'buzon');
     assert.equal(interpretarHash('#buzon', CLIENTE).vista, 'buzon');
     assert.equal(interpretarHash('#/admin/reportes?pestana=satisfaccion', ADMIN).vista, 'admin-reportes');
-    assert.deepEqual(interpretarHash('#/solicitudes/123/?x=1', CLIENTE), { vista: 'solicitudes', folioChat: null, folioTicket: '123' });
-    assert.deepEqual(interpretarHash('#/solicitudes//123', CLIENTE), { vista: 'solicitudes', folioChat: null, folioTicket: '123' });
+    assert.deepEqual(interpretarHash('#/solicitudes/123/?x=1', CLIENTE), { vista: 'solicitudes', folioChat: null, folioTicket: '123', articulo: null });
+    assert.deepEqual(interpretarHash('#/solicitudes//123', CLIENTE), { vista: 'solicitudes', folioChat: null, folioTicket: '123', articulo: null });
   });
 
   test('un folio con «%» mal formado no rompe la página (se usa tal cual)', () => {
-    assert.deepEqual(interpretarHash('#/chat/%E0%A4%A', CLIENTE), { vista: 'live-chat', folioChat: '%E0%A4%A', folioTicket: null });
-    assert.deepEqual(interpretarHash('#/solicitudes/100%', CLIENTE), { vista: 'solicitudes', folioChat: null, folioTicket: '100%' });
+    assert.deepEqual(interpretarHash('#/chat/%E0%A4%A', CLIENTE), { vista: 'live-chat', folioChat: '%E0%A4%A', folioTicket: null, articulo: null });
+    assert.deepEqual(interpretarHash('#/solicitudes/100%', CLIENTE), { vista: 'solicitudes', folioChat: null, folioTicket: '100%', articulo: null });
   });
 });
 

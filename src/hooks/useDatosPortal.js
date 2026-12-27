@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { useAvisos } from '../components/Avisos';
+import { nombrePresentable } from '../utils/texto';
 
 // Datos del portal (tickets, usuarios, grupos, campañas, categorías, encuestas) y conexión en tiempo real.
 // Solo carga cuando hay sesión iniciada. Socket.io avisa cada cambio y se recargan los tickets.
@@ -8,10 +9,15 @@ import { useAvisos } from '../components/Avisos';
 const DIAS_RECIENTES = 90;
 // Varios avisos seguidos (una edición masiva, un mensaje con respuesta automática) se atienden con una sola recarga
 const ESPERA_RECARGA_MS = 400;
-// Mismo usuario sin importar mayúsculas ni espacios (igual que el servidor al elegir a quién avisar)
-const mismoUsuario = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+// Misma persona sin importar mayúsculas ni espacios (igual que el servidor al elegir a quién avisar)
+const mismaPersona = (a, b) => !!String(a || '').trim() && String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
-export default function useDatosPortal({ isLoggedIn, user, reproducirAlerta }) {
+// Más cambios que estos en una sola recarga (una edición en grupo) se resumen en un solo aviso
+const MAX_AVISOS_SEGUIDOS = 3;
+// Un aviso personal y la recarga de la lista hablan del mismo cambio: no se avisa dos veces
+const VENTANA_DUPLICADO_MS = 6000;
+
+export default function useDatosPortal({ isLoggedIn, user, folioVisto = null, reproducirAlerta, recibirAviso, marcarFolioLeido, alCambiarCuenta }) {
   const { avisar } = useAvisos();
   const [tickets, setTickets] = useState([]);
   const [usuarios, setUsuarios] = useState([]);
@@ -34,6 +40,8 @@ export default function useDatosPortal({ isLoggedIn, user, reproducirAlerta }) {
 
   const userRef = useRef(null);
   useEffect(() => { userRef.current = user; }, [user]);
+  const folioVistoRef = useRef(null);
+  useEffect(() => { folioVistoRef.current = folioVisto; }, [folioVisto]);
   const ticketsRef = useRef([]);
   useEffect(() => { ticketsRef.current = tickets; }, [tickets]);
 
@@ -47,15 +55,20 @@ export default function useDatosPortal({ isLoggedIn, user, reproducirAlerta }) {
       Notification.requestPermission();
     }
 
+    // A cada persona el servidor le avisa de lo suyo (evento «notificacion»). Soporte además se entera de lo que cambió otro técnico.
+    const yaAvisados = new Map(); // folio -> momento del último aviso personal
     const avisarCambios = (nuevos) => {
-      if (ticketsRef.current.length === 0) return;
+      if (ticketsRef.current.length === 0 || userRef.current?.role !== 'support') return;
       const anteriores = new Map(ticketsRef.current.map(t => [String(t.folio), t]));
-      nuevos.forEach(nuevo => {
+      const textos = nuevos.flatMap(nuevo => {
         const anterior = anteriores.get(String(nuevo.folio));
-        if (!anterior) return;
-        if (anterior.estatus !== nuevo.estatus) reproducirAlerta(`Ticket #${nuevo.folio} cambió a: ${nuevo.estatus}`);
-        else if (anterior.tecnico !== nuevo.tecnico) reproducirAlerta(`Ticket #${nuevo.folio} asignado a: ${nuevo.tecnico}`);
+        if (!anterior || Date.now() - (yaAvisados.get(String(nuevo.folio)) || 0) < VENTANA_DUPLICADO_MS) return [];
+        if (anterior.estatus !== nuevo.estatus) return [{ folio: nuevo.folio, texto: `El ticket #${nuevo.folio} cambió a: ${nuevo.estatus === 'En Proceso' ? 'En proceso' : nuevo.estatus}` }];
+        if (anterior.tecnico !== nuevo.tecnico) return [{ folio: nuevo.folio, texto: `El ticket #${nuevo.folio} lo atiende: ${nombrePresentable(nuevo.tecnico)}` }];
+        return [];
       });
+      if (textos.length > MAX_AVISOS_SEGUIDOS) reproducirAlerta(`Cambiaron ${textos.length} tickets`);
+      else textos.forEach(({ texto, folio }) => reproducirAlerta(texto, { folio, tipo: 'estado' }));
     };
 
     // Devuelve true si los tickets quedaron al día
@@ -137,17 +150,29 @@ export default function useDatosPortal({ isLoggedIn, user, reproducirAlerta }) {
     socket.on('ticketActualizado', alCambiarAlgo);
     socket.on('nuevoMensajeChat', alCambiarAlgo);
 
-    // Aviso al autor de una sugerencia / reporte cuando el administrador la responde o cambia su estatus
-    // (soporte también recibe este evento: solo suena para el autor)
-    socket.on('buzonRespondido', (data) => {
-      if (!data || !data.username || !mismoUsuario(data.username, userRef.current?.username)) return;
-      reproducirAlerta(data.estatus === 'APLICADO'
-        ? '¡Tu sugerencia fue aplicada! Gracias por ayudarnos a mejorar.'
-        : `Tu ${String(data.tipo || 'sugerencia').toLowerCase()} del Buzón fue ${data.conRespuesta ? 'respondida' : 'actualizada'}.`);
+    socket.on('cuentaActualizada', () => { alCambiarCuenta(); recargarPronto(); });
+
+    // Aviso personal: ya quedó guardado en el servidor. Con ese chat abierto no queda sin leer, y si es un mensaje, el propio chat avisa.
+    socket.on('notificacion', (aviso) => {
+      if (!aviso) return;
+      if (aviso.folio) yaAvisados.set(String(aviso.folio), Date.now());
+      const visto = !!aviso.folio && String(aviso.folio) === String(folioVistoRef.current || '');
+      recibirAviso(aviso, { visto, callado: visto && aviso.tipo === 'mensaje' });
+      if (visto) marcarFolioLeido(aviso.folio);
+    });
+    // Llegó una solicitud (o alguien reabrió la suya): se entera todo soporte, menos quien la creó o a quien ya se le avisó por ser suya
+    socket.on('ticketNuevo', (t) => {
+      if (!t) return;
+      recargarPronto();
+      const yo = userRef.current?.name;
+      if (mismaPersona(t.creador, yo) || mismaPersona(t.tecnico, yo)) return;
+      yaAvisados.set(String(t.folio), Date.now());
+      const quien = nombrePresentable(t.creador) || 'Alguien';
+      reproducirAlerta(t.reabierto ? `${quien} reabrió #${t.folio}: ${t.asunto}` : `${t.prioridad === 'URGENTE' ? 'Urgente. ' : ''}Nueva solicitud de ${quien}: ${t.asunto || `#${t.folio}`}`, { folio: t.folio, tipo: 'nuevo' });
     });
 
     socket.on('nuevoFeedbackBuzon', (data) => {
-      reproducirAlerta(`Nuevo comentario en el Buzón (${String(data?.tipo || 'sugerencia').toLowerCase()}) de ${data?.usuario || 'Usuario'}`);
+      reproducirAlerta(`Nuevo comentario en el Buzón (${String(data?.tipo || 'sugerencia').toLowerCase()}) de ${nombrePresentable(data?.usuario) || 'un usuario'}`, { tipo: 'buzon' });
     });
 
     return () => {
@@ -161,7 +186,7 @@ export default function useDatosPortal({ isLoggedIn, user, reproducirAlerta }) {
       setTickets([]); setUsuarios([]); setGrupos([]); setCampanas([]); setCategorias([]); setEstadisticasEncuestas([]);
       setTotalTickets(0); setErrorCarga(false); setCargando(true);
     };
-  }, [isLoggedIn, reproducirAlerta]);
+  }, [isLoggedIn, reproducirAlerta, recibirAviso, marcarFolioLeido, alCambiarCuenta]);
 
   // Trae también los tickets cerrados más antiguos (y los mantiene al recargar por eventos en vivo)
   const cargarHistorialCompleto = async () => {
@@ -182,7 +207,7 @@ export default function useDatosPortal({ isLoggedIn, user, reproducirAlerta }) {
   }, []);
 
   // Tras cambiar tickets desde una pantalla: no espera al aviso en vivo, que no llega si se cortó la conexión
-  const recargarTickets = useCallback(() => { recargarRef.current?.tickets(); }, []);
+  const recargarTickets = useCallback(async () => { await recargarRef.current?.tickets(); }, []);
 
   const historial = {
     parcial: totalTickets > tickets.length,

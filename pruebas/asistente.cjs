@@ -77,5 +77,9 @@ ok(/volumen|USB|puerto/i.test((lib('el audio se entrecorta mucho') || {}).textoR
 ok((lib('mi diadema se entrecortta cuando hablo con el cliente') || {}).consejoClave === 'base-58', 'tolera una falta de ortografía (entrecortta) y no lo confunde con «eco»');
 ok((lib('hay eco en la llamada') || {}).consejoClave === 'base-59', '«eco» sigue funcionando como palabra completa');
 
+// Lo que contesta quien reportó sobre cuánto le afecta se guarda como prioridad del ticket
+const impacto = (txt) => (r.evaluarSiguienteRespuestaChat({ ...t, categoria: 'OTRO', subcategoria: 'VARIOS' }, 'A', txt, 1, null, {}) || {}).prioridad;
+ok(impacto('🔴 Estoy sin poder trabajar') === 'URGENTE' && impacto('🟡 Puedo trabajar, pero con dificultad') === 'ALTA' && impacto('🟢 Es algo menor, puede esperar') === 'BAJA', 'la respuesta sobre cuánto le afecta trae la prioridad');
+
 console.log(fallas ? fallas + ' FALLAS' : 'TODO OK');
 process.exit(fallas ? 1 : 0);

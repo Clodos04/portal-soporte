@@ -98,6 +98,7 @@ function Login({ onLogin, isDarkMode = true }) {
           >
             {loading ? 'Entrando…' : 'Entrar'}
           </button>
+          <p className="text-xs text-slate-400 text-center">¿Olvidaste tu contraseña? Pide a Soporte Técnico que te ponga una nueva.</p>
         </form>
       </div>
 

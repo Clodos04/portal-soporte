@@ -671,14 +671,15 @@ const evaluarInterno = (ticket, remitente, textoUsuario, mensajesDelSistema, fol
       return respuestaConConsejo(nodo !== 'tu equipo' ? nodo : '', buscarConsejo(lista, ctx, textoLower, 'si'));
     }
 
-    // Categoría sin flujo propio: se acusa la urgencia indicada
+    // Categoría sin flujo propio: la urgencia que indicó queda como prioridad del ticket (la guarda server.cjs)
     if (dice('sin poder trabajar', 'con dificultad', 'puede esperar')) {
-      const prioridad = dice('sin poder trabajar')
-        ? '🔴 Lo registramos como urgente: el técnico lo atenderá con prioridad.'
-        : dice('con dificultad') ? '🟡 Lo registramos como importante.' : '🟢 Lo registramos como no urgente.';
+      const [prioridad, acuse] = dice('sin poder trabajar')
+        ? ['URGENTE', '🔴 Lo registramos como urgente: el técnico lo atenderá con prioridad.']
+        : dice('con dificultad') ? ['ALTA', '🟡 Lo registramos como importante.'] : ['BAJA', '🟢 Lo registramos como no urgente.'];
       return {
+        prioridad,
         textoRespuesta: armarMensajeConOpciones(
-          `${prioridad}\nNuestro técnico ya cuenta con el detalle. ¿El problema ya se solucionó o sigues requiriendo la visita del técnico?`,
+          `${acuse}\nNuestro técnico ya cuenta con el detalle. ¿El problema ya se solucionó o sigues requiriendo la visita del técnico?`,
           [`✅ ¡Ya quedó solucionado, muchas gracias!`, `⏳ Aún falla, quedo en espera del técnico`]
         ),
         cerrarTicket: false

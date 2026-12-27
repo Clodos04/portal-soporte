@@ -1,6 +1,8 @@
 import React, { useState, lazy, Suspense } from 'react';
 import { nombrePresentable, normalizarTexto, perteneceAGrupo, textoDeCatalogo } from '../utils/texto';
 import { tipoEstatus } from '../utils/estatus';
+import { esPrioritaria, pesoPrioridad } from '../utils/prioridad';
+import EtiquetaPrioridad from '../components/EtiquetaPrioridad';
 import { fechaDeTicket } from '../utils/fechas';
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from '../utils/estilos';
 import { EstadoVacio, Esqueleto } from '../components/Estados';
@@ -25,7 +27,7 @@ function Numero({ valor, sufijo = '' }) {
   return <>{mostrado}{sufijo}</>;
 }
 
-function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolicitudes, grupos = [], onIrANuevaSolicitud, onIrAEncuesta, onIrABuzon, estadisticasEncuestas = [], onTomarTicket, onAbrirChat, onAbrirTicket }) {
+function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolicitudes, grupos = [], onIrANuevaSolicitud, onIrAEncuesta, onIrABuzon, articulos = [], onAbrirArticulo, onIrAAyuda, estadisticasEncuestas = [], onTomarTicket, onAbrirChat, onAbrirTicket }) {
   const safeTickets = Array.isArray(tickets) ? tickets : [];
   const [soloHoyGrafica, setSoloHoyGrafica] = useState(false);
 
@@ -51,6 +53,9 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
         onVerSolicitudes={onIrASolicitudes}
         onCalificar={onIrAEncuesta}
         onIrABuzon={onIrABuzon}
+        articulos={articulos}
+        onAbrirArticulo={onAbrirArticulo}
+        onIrAAyuda={onIrAAyuda}
       />
     );
   }
@@ -62,11 +67,12 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
   const totalEnProceso = safeTickets.filter(t => tipoEstatus(t.estatus) === 'proceso').length;
   const ticketsDeHoy = safeTickets.filter(esTicketDeHoy);
 
-  // Primero las que tienen menos tiempo antes de vencer
+  // Primero las urgentes; después, las que tienen menos tiempo antes de vencer
+  const urgente = (t) => (pesoPrioridad(t) === 4 ? 0 : 1);
   const ticketsSinAsignar = safeTickets
     .filter(t => tipoEstatus(t.estatus) !== 'cerrado' && ['', 'SIN ASIGNAR'].includes(normalizarTexto(t.tecnico)))
     .map(t => ({ ticket: t, sla: calcularSLA(t, categorias) }))
-    .sort((a, b) => a.sla.restanteMin - b.sla.restanteMin);
+    .sort((a, b) => urgente(a.ticket) - urgente(b.ticket) || a.sla.restanteMin - b.sla.restanteMin);
 
   const baseTicketsGrafica = soloHoyGrafica ? ticketsDeHoy : safeTickets;
 
@@ -188,7 +194,7 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
           <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
             <div>
               <h2 className="text-base font-semibold text-white tracking-tight">Solicitudes sin asignar</h2>
-              <p className="text-xs text-slate-400 mt-0.5">Primero las que vencen antes.</p>
+              <p className="text-xs text-slate-400 mt-0.5">Primero las urgentes y las que vencen antes.</p>
             </div>
             <button type="button" onClick={() => onIrASolicitudes('sin_asignar')} className={`${BOTON_SECUNDARIO} !px-3 !py-2`}>
               {ticketsSinAsignar.length > MAX_SIN_ASIGNAR ? `Ver las ${ticketsSinAsignar.length}` : 'Ver en el listado'}
@@ -202,7 +208,7 @@ function Dashboard({ historial, user, tickets = [], categorias = [], onIrASolici
                 <article key={t.folio} className="bg-slate-900/60 p-4 rounded-xl border border-slate-700 flex flex-col gap-3">
                   <button type="button" onClick={() => onAbrirTicket(t)} className="group text-left min-w-0 cursor-pointer">
                     <span className="flex justify-between items-center gap-2 text-xs">
-                      <span className="font-mono text-indigo-300">#{t.folio}</span>
+                      <span className="flex items-center gap-2.5"><span className="font-mono text-indigo-300">#{t.folio}</span>{esPrioritaria(t) && <EtiquetaPrioridad ticket={t} />}</span>
                       <span className={`flex items-center gap-1.5 ${tiempo.texto}`}><span className={`w-1.5 h-1.5 rounded-full ${tiempo.punto}`} />{tiempo.mensaje}</span>
                     </span>
                     <span className="block font-medium text-white text-sm truncate mt-2 group-hover:text-indigo-300 transition-colors">{t.asunto || textoDeCatalogo(t.subcategoria)}</span>

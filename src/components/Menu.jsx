@@ -73,9 +73,7 @@ function Menu({ currentView, setCurrentView, user, abierto, onCerrar, onAbrirBus
           <Seccion titulo="Principal">
             <Enlace vista="inicio" onIr={ir} icono={Home} activo={currentView === 'inicio'}>Inicio</Enlace>
             <Enlace vista="solicitudes" onIr={ir} icono={Ticket} activo={currentView === 'solicitudes' || currentView === 'nueva-solicitud' || currentView === 'live-chat'}>Solicitudes</Enlace>
-            {user?.role === 'client' && (
-              <Enlace vista="guia-tickets" onIr={ir} icono={BookOpen} activo={currentView === 'guia-tickets'}>Guía de ayuda</Enlace>
-            )}
+            <Enlace vista="ayuda" onIr={ir} icono={BookOpen} activo={currentView === 'ayuda'}>Centro de ayuda</Enlace>
             {esAdmin && (
               <Enlace vista="actividades" onIr={ir} icono={ClipboardCheck} activo={currentView === 'actividades'}>Actividades</Enlace>
             )}

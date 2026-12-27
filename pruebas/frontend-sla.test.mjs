@@ -211,3 +211,14 @@ describe('semaforoCumplimiento', () => {
     }
   });
 });
+
+describe('una solicitud reabierta', () => {
+  test('el tiempo de SLA vuelve a contar desde que se reabrió', () => {
+    const viejo = abierto(60 * 24 * 3);
+    const cat = [{ nombre: 'RED', sla: 2 }];
+    assert.equal(calcularSLA({ ...viejo, categoria: 'RED' }, cat, AHORA).nivel, 'vencido');
+    const reabierta = calcularSLA({ ...viejo, categoria: 'RED', fecha_reapertura: haceMinutos(AHORA, 30) }, cat, AHORA);
+    assert.equal(reabierta.nivel, 'ok');
+    assert.equal(Math.round(reabierta.restanteMin), 90);
+  });
+});

@@ -7,9 +7,10 @@ import Ventana from '../components/Ventana';
 import { CampoEstado, CampoOpciones, CampoTexto, RenglonCatalogo } from '../components/Catalogo';
 import { nuevoRegistro } from '../utils/catalogo';
 import { textoDeCatalogo } from '../utils/texto';
+import { PRIORIDADES } from '../utils/prioridad';
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO, CAMPO, ETIQUETA } from '../utils/estilos';
 
-const PRIORIDADES = [['BAJA', 'Baja'], ['MEDIA', 'Media'], ['ALTA', 'Alta']];
+const OPCIONES_PRIORIDAD = PRIORIDADES.map(p => [p.clave, p.texto]);
 const IMPACTOS = [['MENOR', 'Menor'], ['GENERAL', 'General'], ['SIGNIFICATIVO', 'Significativo'], ['CRITICO', 'Crítico']];
 const nombreDe = (opciones, clave) => opciones.find(([c]) => c === clave)?.[1] || textoDeCatalogo(clave);
 
@@ -37,7 +38,7 @@ function FormularioElemento({ elemento, onGuardar, onCerrar }) {
       <Formulario onCerrar={onCerrar} onGuardar={() => onGuardar({ nombre: nombre.trim().toUpperCase(), estatus, prioridad, impacto, sla })}>
         <CampoTexto id="elemento-nombre" etiqueta="Nombre" ejemplo="Por ejemplo, No se escucha" valor={nombre} onCambiar={setNombre} />
         <div className="grid grid-cols-2 gap-4">
-          <CampoOpciones id="elemento-prioridad" etiqueta="Prioridad" valor={prioridad} onCambiar={setPrioridad} opciones={PRIORIDADES} />
+          <CampoOpciones id="elemento-prioridad" etiqueta="Prioridad" valor={prioridad} onCambiar={setPrioridad} opciones={OPCIONES_PRIORIDAD} />
           <CampoOpciones id="elemento-impacto" etiqueta="Impacto" valor={impacto} onCambiar={setImpacto} opciones={IMPACTOS} />
         </div>
         <div>
@@ -120,7 +121,7 @@ function AdminSubcategoriasView({ categoria, categorias, setCategorias, user, on
                 key={item.id}
                 item={item}
                 detalle={enElementos
-                  ? [item.prioridad && `Prioridad ${nombreDe(PRIORIDADES, item.prioridad).toLowerCase()}`, item.impacto && `Impacto ${nombreDe(IMPACTOS, item.impacto).toLowerCase()}`, item.sla && `Referencia: ${item.sla} min`].filter(Boolean).join(' · ')
+                  ? [item.prioridad && `Prioridad ${nombreDe(OPCIONES_PRIORIDAD, item.prioridad).toLowerCase()}`, item.impacto && `Impacto ${nombreDe(IMPACTOS, item.impacto).toLowerCase()}`, item.sla && `Referencia: ${item.sla} min`].filter(Boolean).join(' · ')
                   : (item.elementos || []).length > 0 ? `${item.elementos.length} ${item.elementos.length === 1 ? 'elemento' : 'elementos'}: ${item.elementos.map(e => textoDeCatalogo(e.nombre)).join(', ')}` : 'Sin elementos'}
                 onAbrir={enElementos ? undefined : () => setAbierta(item.id)}
                 onEditar={() => setEditando(item)}

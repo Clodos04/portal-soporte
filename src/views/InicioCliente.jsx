@@ -4,6 +4,7 @@ import { EstadoVacio } from '../components/Estados';
 import EtiquetaEstatus from '../components/EtiquetaEstatus';
 import { nombrePresentable, normalizarTexto, textoDeCatalogo } from '../utils/texto';
 import { fechaDeTicket, fechaLegible } from '../utils/fechas';
+import { CATEGORIA_PORTAL } from '../utils/ayuda';
 import { esTicketCerrado } from '../utils/sla';
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO } from '../utils/estilos';
 
@@ -15,12 +16,13 @@ const porFecha = (campos) => (a, b) => {
 };
 
 // Pantalla de inicio de quien reporta: crear una solicitud, seguir las abiertas y ver cómo se resolvieron las últimas.
-export default function InicioCliente({ user, tickets, encuestas = [], onNuevaSolicitud, onAbrirTicket, onAbrirChat, onVerSolicitudes, onCalificar, onIrABuzon }) {
+export default function InicioCliente({ user, tickets, encuestas = [], onNuevaSolicitud, onAbrirTicket, onAbrirChat, onVerSolicitudes, onCalificar, onIrABuzon, articulos = [], onAbrirArticulo, onIrAAyuda }) {
   const mios = tickets.filter(t => t.creador && user?.name && normalizarTexto(t.creador) === normalizarTexto(user.name));
   const abiertas = mios.filter(t => !esTicketCerrado(t)).sort(porFecha(['created_at', 'fecha']));
   const cerradas = mios.filter(esTicketCerrado).sort(porFecha(['fecha_cierre', 'updated_at', 'created_at', 'fecha']));
   const calificada = (t) => encuestas.some(e =>
     (t.folio && e.folio && String(e.folio).trim() === String(t.folio).trim()) || (t.id && e.ticket_id && Number(e.ticket_id) === Number(t.id)));
+  const ayudaRapida = articulos.filter(a => a.categoria !== CATEGORIA_PORTAL).slice(0, 4);
   const porCalificar = cerradas.find(t => !calificada(t)); // la que se cerró más recientemente
 
   return (
@@ -99,6 +101,25 @@ export default function InicioCliente({ user, tickets, encuestas = [], onNuevaSo
               </ul>
             )}
           </section>
+
+          {ayudaRapida.length > 0 && (
+            <section className="bg-slate-800 rounded-2xl border border-slate-700">
+              <header className="flex items-center justify-between gap-3 px-5 pt-5 pb-2">
+                <h2 className="text-base font-semibold text-white tracking-tight">Resuélvelo ahora</h2>
+                <button type="button" onClick={onIrAAyuda} className="text-sm font-medium text-indigo-300 hover:text-white transition-colors cursor-pointer">Ver toda la ayuda</button>
+              </header>
+              <ul className="pb-2">
+                {ayudaRapida.map(a => (
+                  <li key={a.id}>
+                    <button type="button" onClick={() => onAbrirArticulo(a.id)} className="group w-full text-left px-5 py-2.5 flex items-center gap-3 text-sm text-slate-200 hover:bg-slate-700/30 transition-colors cursor-pointer">
+                      <span className="flex-1 min-w-0">{a.titulo}</span>
+                      <ChevronRight size={16} strokeWidth={2} className="shrink-0 text-slate-500 group-hover:text-slate-200" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section className="rounded-2xl border border-slate-700 px-5 py-4 flex items-center gap-4">
             <Lightbulb size={20} strokeWidth={1.75} className="text-slate-400 shrink-0" aria-hidden="true" />

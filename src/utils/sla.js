@@ -58,7 +58,8 @@ export const obtenerLimiteSlaHoras = (ticket, categorias = []) => {
  * critico: true cuando el ticket abierto ya consumió >= 80% de su tiempo (o está vencido)
  */
 export const calcularSLA = (ticket, categorias = [], ahora = new Date()) => {
-  const inicio = parsearFechaLocal(ticket?.created_at || ticket?.fecha);
+  // Si se reabrió, el tiempo vuelve a contar desde ese momento
+  const inicio = parsearFechaLocal(ticket?.fecha_reapertura) || parsearFechaLocal(ticket?.created_at || ticket?.fecha);
   if (!inicio) return { nivel: 'sin_fecha', critico: false, transcurridoMin: 0, limiteMin: 0, restanteMin: 0, porcentaje: 0 };
 
   const inicioEfectivo = inicio > ahora ? ahora : inicio;

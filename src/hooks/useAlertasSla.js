@@ -21,9 +21,7 @@ export default function useAlertasSla({ isLoggedIn, user, tickets, categorias, r
         const primeraVez = enviadas.current[t.folio] === undefined && enviadas.current.__listo !== true;
         enviadas.current[t.folio] = nivelAlerta;
         if (primeraVez) return;
-        reproducirAlerta(nivelAlerta === 'vencido'
-          ? `SLA VENCIDO: ticket #${t.folio}`
-          : `SLA por vencer (80%): ticket #${t.folio}`);
+        reproducirAlerta(nivelAlerta === 'vencido' ? `Se venció el SLA del ticket #${t.folio}` : `Al ticket #${t.folio} le queda poco tiempo de SLA`, { folio: t.folio, tipo: 'sla' });
       });
       if (lista.length > 0) enviadas.current.__listo = true;
     };

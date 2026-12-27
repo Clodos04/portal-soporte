@@ -1,19 +1,62 @@
-# React + Vite
+# CTI · Clodos TI Assist
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Portal de soporte técnico: las personas reportan una falla, un asistente les da el primer consejo por chat y soporte la
+atiende, da seguimiento y mide los tiempos.
 
-Currently, two official plugins are available:
+## Qué hace
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| Para quien reporta | Para soporte |
+| --- | --- |
+| Crear solicitudes con formulario o asistente guiado, con archivos adjuntos | Lista, tablero, filtros guardados, cambios en grupo y exportar a Excel |
+| Chat con respuestas automáticas y después con el técnico | Prioridad, SLA con semáforo y avisos de solicitudes nuevas en vivo |
+| Ver en qué va (recibida, en atención, resuelta) y reabrir si la falla sigue | Notas internas e historial de cambios de cada ticket |
+| Centro de ayuda con soluciones rápidas | Escribir los artículos de ayuda y los consejos del asistente |
+| Avisos guardados, encuesta de atención y buzón de sugerencias | Reportes, satisfacción, equipos con más fallas y actividades |
 
-## React Compiler
+## Con qué está hecho
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- **Pantallas:** React 19, Vite y Tailwind (`src/`). Se compilan a `dist/` y se sirven en `/CTI/`.
+- **Servidor:** Node.js con Express y Socket.io (`server.cjs` y `servidor/`). API en `/api`.
+- **Datos:** MySQL (`sav`) y, solo de lectura, la base de Centinela.
 
-## Expanding the ESLint configuration
+| Carpeta o archivo | Qué hay |
+| --- | --- |
+| `server.cjs` | Sesiones, tickets, chat, catálogos y reportes |
+| `servidor/` | Avisos, centro de ayuda y cuenta propia |
+| `respuestasChat.cjs` | Reglas y consejos del asistente automático |
+| `src/views/`, `src/components/`, `src/utils/` | Pantallas, piezas compartidas y cálculos |
+| `pruebas/` | Pruebas automáticas (las de `npm test` no tocan ninguna base real) |
+| `scripts/` | Respaldo y migración de contraseñas |
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Correrlo en una computadora
+
+Necesita Node.js 22.15 o superior y una base MySQL.
+
+```bash
+npm install
+cp .env.example .env    # y completa los valores
+npm run build           # compila las pantallas
+npm start               # portal y API en el puerto de PORT
+```
+
+Para trabajar en las pantallas con recarga al momento: `npm run dev`.
+
+## Antes de subir un cambio
+
+```bash
+npm test        # asistente, seguridad, contraseñas y pantallas
+npm run lint
+npm run build
+```
+
+## Desplegar
+
+1. Respalda la base ([docs/RESPALDOS-Y-MONITOREO.md](docs/RESPALDOS-Y-MONITOREO.md)).
+2. Fusiona el cambio en `main` y vuelve a desplegar el servicio.
+3. Revisa que `/api/health` responda `"estado":"ok"`.
+
+Las variables de entorno están explicadas en [.env.example](.env.example). `UPLOADS_DIR` debe apuntar a un volumen
+permanente o los adjuntos se pierden al redesplegar. Las tablas y columnas nuevas se crean solas al arrancar.
 
 ## Migrar contraseñas a bcrypt (una sola vez)
 
