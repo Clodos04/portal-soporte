@@ -6,6 +6,7 @@ import ColumnCustomizerModal from './components/ColumnCustomizerModal';
 import useColumnas from './hooks/useColumnas';
 import { NOMBRE_COLUMNA } from './utils/columnas';
 import EditarSolicitudModal from './components/EditarSolicitudModal';
+import ReabrirSolicitud from './components/ReabrirSolicitud';
 
 import Login from './views/Login';
 import Dashboard from './views/Dashboard';
@@ -31,10 +32,12 @@ const AdminUsuariosView = lazy(() => import('./views/AdminUsuariosView'));
 const AdminCategoriasView = lazy(() => import('./views/AdminCategoriasView'));
 const AdminSubcategoriasView = lazy(() => import('./views/AdminSubcategoriasView'));
 const AdminCampanasView = lazy(() => import('./views/AdminCampanasView'));
-const GuiaTicketsView = lazy(() => import('./views/GuiaTicketsView'));
+const AyudaView = lazy(() => import('./views/AyudaView'));
+const MiCuenta = lazy(() => import('./components/MiCuenta'));
 const EncuestaView = lazy(() => import('./views/EncuestaView'));
 import useTema from './hooks/useTema';
 import useNotificaciones from './hooks/useNotificaciones';
+import useAyuda from './hooks/useAyuda';
 import useDatosPortal from './hooks/useDatosPortal';
 import useAlertasSla from './hooks/useAlertasSla';
 import useAtajoBuscador from './hooks/useAtajoBuscador';
@@ -44,6 +47,21 @@ import { nombrePresentable, listaDeGrupos } from './utils/texto';
 import { subirAdjunto } from './utils/adjuntos';
 import { useAvisos } from './components/Avisos';
 import { slaCambio } from './utils/claveSla';
+
+const TITULO_PORTAL = document.title;
+
+// El servidor manda los mismos datos al entrar, al restaurar la sesión y cuando soporte cambia algo de la cuenta
+const usuarioDesde = (datos) => {
+  const esAdmin = String(datos.nivel || '').toUpperCase().includes('ADMIN');
+  return {
+    name: datos.name || `${datos.nombre || ''} ${datos.paterno || ''}`.trim() || datos.username,
+    role: esAdmin ? 'support' : 'client',
+    nivel: esAdmin ? 'ADMINISTRADOR' : 'CLIENTE',
+    username: datos.username,
+    gruposAsignados: listaDeGrupos(datos.gruposAsignados),
+    campana: datos.campana || '*111'
+  };
+};
 
 function App() {
   const { avisar, confirmar, pedirClave } = useAvisos();
@@ -60,6 +78,9 @@ function App() {
   const [ticketEnEdicion, setTicketEnEdicion] = useState(null);
   const [cerrarAlEditar, setCerrarAlEditar] = useState(false); // «Cerrar ticket» del chat abre la ventana con el estado ya en Cerrado
   const [ticketParaEncuesta, setTicketParaEncuesta] = useState(null);
+  const [ticketAReabrir, setTicketAReabrir] = useState(null);
+  const [articuloActivo, setArticuloActivo] = useState(null); // artículo abierto del centro de ayuda
+  const [cuentaAbierta, setCuentaAbierta] = useState(false);
 
   const [categoriaParaSubcategorias, setCategoriaParaSubcategorias] = useState(null);
   const [filtroSolicitudesInicial, setFiltroSolicitudesInicial] = useState(null);
@@ -67,13 +88,26 @@ function App() {
   const [buscadorAbierto, setBuscadorAbierto] = useState(false);
 
   const { isDarkMode, toggleTheme } = useTema();
-  const { alertaVisual, notificaciones, reproducirAlerta, marcarLeidas, limpiarNotificaciones } = useNotificaciones();
+  const { alertaVisual, notificaciones, reproducirAlerta, recibirAviso, marcarLeidas, marcarFolioLeido, limpiarNotificaciones, ocultarAlerta } = useNotificaciones({ isLoggedIn, onAbrir: abrirAviso });
+  const ayuda = useAyuda(isLoggedIn);
+  const folioEnPantalla = currentView === 'live-chat' ? folioChatActivo : null;
+  const actualizarCuenta = useCallback(() => {
+    fetch('/api/me').then(res => (res.ok ? res.json() : null)).then(data => { if (data?.user) setUser(usuarioDesde(data.user)); }).catch(() => {});
+  }, []);
   const {
     tickets, setTickets, usuarios, setUsuarios, grupos, setGrupos, campanas, cargando, errorCarga, reintentarCarga, recargarTickets,
     categorias, setCategorias, estadisticasEncuestas, setEstadisticasEncuestas, senalChat, enVivo, historial
-  } = useDatosPortal({ isLoggedIn, user, reproducirAlerta });
+  } = useDatosPortal({ isLoggedIn, user, folioVisto: folioEnPantalla, reproducirAlerta, recibirAviso, marcarFolioLeido, alCambiarCuenta: actualizarCuenta });
   useAlertasSla({ isLoggedIn, user, tickets, categorias, reproducirAlerta });
   const foliosNuevos = useTicketsNuevos(tickets);
+
+  // Abrir el chat o la ventana de un ticket deja leídos sus avisos
+  const folioAbierto = folioEnPantalla || (isEditModalOpen && ticketEnEdicion ? ticketEnEdicion.folio : null);
+  useEffect(() => { if (isLoggedIn && folioAbierto) marcarFolioLeido(folioAbierto); }, [isLoggedIn, folioAbierto, marcarFolioLeido]);
+
+  // La pestaña del navegador dice cuántos avisos faltan por leer
+  const sinLeer = notificaciones.filter(n => !n.leida).length;
+  useEffect(() => { document.title = sinLeer > 0 ? `(${sinLeer}) ${TITULO_PORTAL}` : TITULO_PORTAL; }, [sinLeer]);
 
   // Al cambiar de pantalla se vuelve al inicio de la página (antes se conservaba el scroll anterior)
   useEffect(() => { window.scrollTo(0, 0); }, [currentView]);
@@ -86,10 +120,11 @@ function App() {
   const esAdminUsuario = user?.role === 'support';
 
   const aplicarHash = useCallback(() => {
-    const { vista, folioChat, folioTicket } = interpretarHash(window.location.hash, { esAdmin: esAdminUsuario });
+    const { vista, folioChat, folioTicket, articulo } = interpretarHash(window.location.hash, { esAdmin: esAdminUsuario });
     if (vista === 'encuesta-ti' && !ticketParaEncuesta) { setCurrentView('inicio'); return; }
     setCurrentView(vista);
     if (folioChat) setFolioChatActivo(folioChat);
+    setArticuloActivo(articulo);
     if (folioTicket) {
       setFolioTicketPendiente(folioTicket);
     } else {
@@ -119,14 +154,15 @@ function App() {
     if (!isLoggedIn || !rutaLista || folioTicketPendiente) return;
     const deseado = construirHash(currentView, {
       folioChat: folioChatActivo,
-      folioTicket: isEditModalOpen && ticketEnEdicion ? ticketEnEdicion.folio : null
+      folioTicket: isEditModalOpen && ticketEnEdicion ? ticketEnEdicion.folio : null,
+      articulo: articuloActivo
     });
     const actual = window.location.hash || '#/';
     if (actual === deseado) return;
     // Al cerrar un ticket la dirección "retrocede" a la pantalla sin apilar otra entrada en el historial
     if (actual.startsWith(deseado + '/')) window.history.replaceState(null, '', deseado);
     else window.location.hash = deseado;
-  }, [isLoggedIn, rutaLista, folioTicketPendiente, currentView, folioChatActivo, isEditModalOpen, ticketEnEdicion]);
+  }, [isLoggedIn, rutaLista, folioTicketPendiente, currentView, folioChatActivo, articuloActivo, isEditModalOpen, ticketEnEdicion]);
 
   // Si la dirección trae un ticket, se abre en cuanto los tickets terminan de cargar
   useEffect(() => {
@@ -147,17 +183,8 @@ function App() {
 
   const columnas = useColumnas(user);
 
-  // El servidor manda los mismos datos al entrar y al restaurar la sesión
   const iniciarSesion = (datos) => {
-    const esAdmin = String(datos.nivel || '').toUpperCase().includes('ADMIN');
-    setUser({
-      name: datos.name || `${datos.nombre || ''} ${datos.paterno || ''}`.trim() || datos.username,
-      role: esAdmin ? 'support' : 'client',
-      nivel: esAdmin ? 'ADMINISTRADOR' : 'CLIENTE',
-      username: datos.username,
-      gruposAsignados: listaDeGrupos(datos.gruposAsignados),
-      campana: datos.campana || '*111'
-    });
+    setUser(usuarioDesde(datos));
     setIsLoggedIn(true);
   };
 
@@ -180,10 +207,12 @@ function App() {
     setIsEditModalOpen(false);
     setTicketEnEdicion(null);
     setTicketParaEncuesta(null);
+    setTicketAReabrir(null);
+    setArticuloActivo(null);
+    setCuentaAbierta(false);
     setCategoriaParaSubcategorias(null);
     setFiltroSolicitudesInicial(null);
     setBuscadorAbierto(false);
-    limpiarNotificaciones();
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
   };
 
@@ -299,6 +328,46 @@ function App() {
     setIsEditModalOpen(true);
   };
 
+  const abrirAyuda = (articulo = null) => {
+    setArticuloActivo(articulo);
+    setCurrentView('ayuda');
+  };
+
+  // Clic en un aviso (campana, cuadro o notificación del navegador): lleva a lo que cambió
+  function abrirAviso({ folio, tipo }) {
+    ocultarAlerta();
+    if (tipo === 'buzon' || tipo === 'actividad') { setIsEditModalOpen(false); setCurrentView(tipo === 'buzon' ? 'buzon' : 'actividades'); return; }
+    if (!folio) return;
+    if (tipo === 'mensaje' || tipo === 'reabierto') { setIsEditModalOpen(false); abrirChat(folio); return; }
+    const ticket = tickets.find(t => String(t.folio) === String(folio));
+    if (ticket) { abrirTicket(ticket); return; }
+    // Acaba de llegar y todavía no está en la lista: se pide y se abre en cuanto llega
+    recargarTickets().then(() => setFolioTicketPendiente(folio));
+  }
+
+  const guardarNotas = (folio, notas) => {
+    const conNotas = (t) => (t && String(t.folio) === String(folio) ? { ...t, notas } : t);
+    setTickets(prev => prev.map(conNotas));
+    setTicketEnEdicion(conNotas);
+  };
+
+  const pedirReabrir = (ticket) => {
+    setIsEditModalOpen(false);
+    setTicketEnEdicion(null);
+    setTicketAReabrir(ticket);
+  };
+  // Devuelve true si se reabrió; si no, la ventana conserva lo escrito
+  const handleReabrir = async (ticket, motivo) => {
+    const { ok, datos } = await pedirCambio(`/api/tickets/${encodeURIComponent(ticket.folio)}/reabrir`, 'POST', { motivo }, 'No se pudo reabrir la solicitud.');
+    if (!ok) return false;
+    const { message: _omitido, ...cambios } = datos;
+    setTickets(prev => prev.map(t => (String(t.folio) === String(ticket.folio) ? { ...t, ...cambios } : t)));
+    setTicketAReabrir(null);
+    abrirChat(ticket.folio);
+    avisar('Solicitud reabierta. Ya le avisamos a soporte.', 'exito');
+    return true;
+  };
+
   const calificarTicket = (ticket) => {
     setTicketParaEncuesta(ticket && ticket.folio ? ticket : null);
     setCurrentView('encuesta-ti');
@@ -346,9 +415,13 @@ function App() {
   return (
     <div className="min-h-screen flex bg-slate-900 font-sans text-slate-200 relative">
       {alertaVisual && (
-        <div role="status" className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 max-w-[calc(100vw-2rem)] z-50 bg-slate-800 border border-indigo-500/50 text-slate-100 px-5 py-4 rounded-2xl shadow-2xl animate-aviso">
-          <p className="text-xs font-medium text-indigo-400">Clodos TI Assist (CTI)</p>
-          <p className="text-sm font-medium">{alertaVisual}</p>
+        <div role="status" className="fixed top-20 right-4 sm:right-6 max-w-[min(26rem,calc(100vw-2rem))] z-50 bg-slate-800 border border-indigo-500/50 text-slate-100 rounded-2xl shadow-2xl animate-aviso">
+          {alertaVisual.folio || ['buzon', 'actividad'].includes(alertaVisual.tipo) ? (
+            <button type="button" onClick={() => abrirAviso(alertaVisual)} className="block w-full text-left px-5 py-4 rounded-2xl hover:bg-slate-700/40 transition-colors cursor-pointer">
+              <span className="block text-sm font-medium">{alertaVisual.texto}</span>
+              <span className="block text-xs text-indigo-300 mt-1">{alertaVisual.tipo === 'mensaje' ? 'Responder' : 'Abrir'}</span>
+            </button>
+          ) : <p className="px-5 py-4 text-sm font-medium">{alertaVisual.texto}</p>}
         </div>
       )}
 
@@ -365,7 +438,7 @@ function App() {
       {isEditModalOpen && ticketEnEdicion && (
         <EditarSolicitudModal 
           key={ticketEnEdicion.folio}
-          ticket={ticketEnEdicion}
+          ticket={tickets.find(t => String(t.folio) === String(ticketEnEdicion.folio)) || ticketEnEdicion}
           tickets={tickets}
           cerrarAlAbrir={cerrarAlEditar}
           user={user} 
@@ -375,8 +448,13 @@ function App() {
           onClose={() => { setIsEditModalOpen(false); setTicketEnEdicion(null); }}
           onActualizar={handleActualizarTicket}
           onAbrirChat={abrirChat}
+          onReabrir={pedirReabrir}
+          onNotas={guardarNotas}
         />
       )}
+
+      {ticketAReabrir && <ReabrirSolicitud ticket={ticketAReabrir} onReabrir={handleReabrir} onCerrar={() => setTicketAReabrir(null)} />}
+      {cuentaAbierta && <Suspense fallback={null}><MiCuenta user={user} onCerrar={() => setCuentaAbierta(false)} /></Suspense>}
 
       <a
         href="#contenido"
@@ -387,7 +465,7 @@ function App() {
 
       <Menu
         currentView={currentView}
-        setCurrentView={setCurrentView}
+        setCurrentView={(vista) => { setArticuloActivo(null); setCurrentView(vista); }}
         user={user}
         abierto={menuAbierto}
         onCerrar={() => setMenuAbierto(false)}
@@ -403,7 +481,8 @@ function App() {
           notificaciones={notificaciones}
           onMarcarLeidas={marcarLeidas}
           onLimpiarNotificaciones={limpiarNotificaciones}
-          
+          onAbrirAviso={abrirAviso}
+          onAbrirCuenta={() => setCuentaAbierta(true)}
         user={user} 
         onLogout={cerrarSesion}
         isDarkMode={isDarkMode}
@@ -441,6 +520,9 @@ function App() {
             onIrAEncuesta={calificarTicket}
             onAbrirTicket={abrirTicket}
             onIrABuzon={() => setCurrentView('buzon')}
+            articulos={ayuda.articulos}
+            onAbrirArticulo={abrirAyuda}
+            onIrAAyuda={() => abrirAyuda()}
           />
         )}
 
@@ -492,6 +574,9 @@ function App() {
             grupos={grupos}
             usuariosPorGrupo={usuariosPorGrupo}
             categorias={categorias}
+            articulos={ayuda.articulos}
+            onVotarArticulo={ayuda.votar}
+            onResuelto={() => { avisar('¡Qué bueno! No hizo falta crear la solicitud.', 'exito'); setCurrentView('inicio'); }}
             onVolver={() => setCurrentView('solicitudes')} 
             onGuardar={handleAgregarTicket}
           />
@@ -510,6 +595,7 @@ function App() {
             onAbrirTicket={abrirTicket}
             onNuevaSolicitud={() => setCurrentView('nueva-solicitud')}
             onCalificar={calificarTicket}
+            onReabrir={pedirReabrir}
             estadisticasEncuestas={estadisticasEncuestas}
           />
         )}
@@ -565,7 +651,9 @@ function App() {
           <CentinelaDetallesView tickets={tickets} onVolver={() => setCurrentView('admin-reportes')} onEditarTicket={abrirTicket} />
         )}
 
-        {currentView === 'guia-tickets' && <GuiaTicketsView />}
+        {currentView === 'ayuda' && (
+          <AyudaView user={user} ayuda={ayuda} articuloId={articuloActivo} onAbrir={setArticuloActivo} onNuevaSolicitud={() => setCurrentView('nueva-solicitud')} />
+        )}
         </>
         )}
         </Suspense>
@@ -579,8 +667,10 @@ function App() {
         onCerrar={() => setBuscadorAbierto(false)}
         user={user}
         tickets={tickets}
-        onIrAVista={(vista) => setCurrentView(vista)}
+        articulos={ayuda.articulos}
+        onIrAVista={(vista) => { setArticuloActivo(null); setCurrentView(vista); }}
         onAbrirTicket={abrirTicket}
+        onAbrirArticulo={abrirAyuda}
       />
     </div>
   );

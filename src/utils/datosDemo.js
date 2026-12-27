@@ -17,8 +17,8 @@ function crearAleatorio(semilla) {
 const pad = (n) => String(n).padStart(2, '0');
 const aTexto = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 
-const TECNICOS = ['CHRISTOPHER OSORIO', 'HECTOR FLORES', 'MELISSA ESTEVEZ', 'SANTIAGO BENITEZ', 'ARTURO CAJICA'];
-const SOLICITANTES = ['VALERIA LIRA', 'MARIA RODRIGUEZ', 'JULISSA AHUATL', 'VANESSA XOLETL', 'BELEN CONCHAS'];
+const TECNICOS = ['ANDREA MENDEZ', 'BRUNO SALAS', 'CAMILA ORTIZ', 'DIEGO RIVAS', 'ELENA PONCE'];
+const SOLICITANTES = ['FERNANDA LUNA', 'GABRIEL SOTO', 'IRENE CAMPOS', 'JAVIER NAVA', 'KARLA MEJIA'];
 const CATEGORIAS = [
   { nombre: 'DISPOSITIVOS', peso: 0.55, subs: ['FALLA AUDIO', 'TECLADO', 'MOUSE', 'MONITOR', 'DIADEMA'], minutos: [15, 140] },
   { nombre: 'TOUCHPOINT', peso: 0.45, subs: ['ACCESO', 'LENTITUD', 'CAÍDA DEL SISTEMA'], minutos: [120, 1500] }

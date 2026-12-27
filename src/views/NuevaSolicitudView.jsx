@@ -7,6 +7,8 @@ import Encabezado from '../components/Encabezado';
 import { SelectorEquipos, CampoArchivo } from '../components/CamposSolicitud';
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO, CAMPO, ETIQUETA } from '../utils/estilos';
 import { nombrePresentable, textoDeCatalogo } from '../utils/texto';
+import { PRIORIDADES } from '../utils/prioridad';
+import ArticulosSugeridos from '../components/ArticulosSugeridos';
 
 const COLOR_ESTATUS = { Abierto: 'bg-green-500', 'En Proceso': 'bg-orange-500', Cerrado: 'bg-red-500' };
 const activos = (lista) => (lista || []).filter(x => (x.estatus || 'ACTIVO').toUpperCase() === 'ACTIVO');
@@ -21,7 +23,7 @@ function Bloque({ titulo, children }) {
 }
 
 // `onGuardar` devuelve true si la solicitud quedó creada; si no, el formulario conserva lo escrito.
-function NuevaSolicitudView({ user, grupos = [], usuariosPorGrupo = {}, categorias = [], onVolver, onGuardar }) {
+function NuevaSolicitudView({ user, grupos = [], usuariosPorGrupo = {}, categorias = [], articulos = [], onVotarArticulo, onResuelto, onVolver, onGuardar }) {
   const esCliente = user?.role === 'client';
   const { avisar, confirmar } = useAvisos();
   const [asistenteAbierto, setAsistenteAbierto] = useState(true);
@@ -29,6 +31,7 @@ function NuevaSolicitudView({ user, grupos = [], usuariosPorGrupo = {}, categori
   const [estatus, setEstatus] = useState('Abierto');
   const [grupo, setGrupo] = useState('');
   const [tecnico, setTecnico] = useState('Sin Asignar');
+  const [prioridad, setPrioridad] = useState(''); // vacía: la que tiene la falla en el catálogo
   const [categoria, setCategoria] = useState('');
   const [subcategoria, setSubcategoria] = useState('');
   const [elemento, setElemento] = useState('');
@@ -96,6 +99,7 @@ function NuevaSolicitudView({ user, grupos = [], usuariosPorGrupo = {}, categori
       estatus,
       colorEstatus: COLOR_ESTATUS[estatus],
       tecnico,
+      ...(prioridad ? { prioridad } : {}),
       creador: user?.name || '',
       asunto: asunto.trim(),
       descripcion: descripcion.trim(),
@@ -132,6 +136,9 @@ function NuevaSolicitudView({ user, grupos = [], usuariosPorGrupo = {}, categori
               user={user}
               onGuardarTicket={(ticket) => { setAsistenteAbierto(false); onGuardar(ticket); }}
               onCancelar={() => setAsistenteAbierto(false)}
+              articulos={articulos}
+              onVotarArticulo={onVotarArticulo}
+              onResuelto={onResuelto}
             />
           </div>
         </div>,
@@ -181,6 +188,7 @@ function NuevaSolicitudView({ user, grupos = [], usuariosPorGrupo = {}, categori
               </select>
             </div>
           </div>
+          <ArticulosSugeridos articulos={articulos} texto={`${asunto} ${descripcion} ${subcategoria} ${elemento}`} onVotar={onVotarArticulo} onResuelto={onResuelto} />
         </Bloque>
 
         <Bloque titulo="¿Dónde ocurre?">
@@ -203,7 +211,7 @@ function NuevaSolicitudView({ user, grupos = [], usuariosPorGrupo = {}, categori
 
         {!esCliente && (
           <Bloque titulo="¿Quién la atiende?">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="nueva-grupo" className={ETIQUETA}>Grupo</label>
                 <select id="nueva-grupo" value={grupo} onChange={(e) => { setGrupo(e.target.value); setTecnico('Sin Asignar'); }} className={CAMPO}>
@@ -225,6 +233,13 @@ function NuevaSolicitudView({ user, grupos = [], usuariosPorGrupo = {}, categori
                   <option value="Abierto">Abierto</option>
                   <option value="En Proceso">En proceso</option>
                   <option value="Cerrado">Cerrado</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="nueva-prioridad" className={ETIQUETA}>Prioridad</label>
+                <select id="nueva-prioridad" value={prioridad} onChange={(e) => setPrioridad(e.target.value)} className={CAMPO}>
+                  <option value="">Según la falla</option>
+                  {PRIORIDADES.map(p => <option key={p.clave} value={p.clave}>{p.texto}</option>)}
                 </select>
               </div>
             </div>

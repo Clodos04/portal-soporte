@@ -5,6 +5,7 @@ import { fechaDeTicket } from '../utils/fechas';
 import { calcularSLA, describirSla, esTicketCerrado, parsearFechaLocal } from '../utils/sla';
 import { NOMBRE_FILTRO, tipoEstatus } from '../utils/estatus';
 import { exportarCSV } from '../utils/exportar';
+import { PRIORIDADES, esPrioritaria, pesoPrioridad, textoPrioridad } from '../utils/prioridad';
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO, BOTON_ICONO, BOTON_ICONO_PELIGRO } from '../utils/estilos';
 import usePantallaChica from '../hooks/usePantallaChica';
 import { useAvisos } from '../components/Avisos';
@@ -12,6 +13,7 @@ import AvisoHistorial from '../components/AvisoHistorial';
 import Encabezado from '../components/Encabezado';
 import { EstadoVacio } from '../components/Estados';
 import EtiquetaEstatus from '../components/EtiquetaEstatus';
+import EtiquetaPrioridad from '../components/EtiquetaPrioridad';
 import TableroTickets from '../components/TableroTickets';
 import VistasGuardadas from '../components/VistasGuardadas';
 
@@ -30,6 +32,7 @@ const textoCelda = (ticket, columna) => {
   if (columna === 'fecha') return fechaDeTicket(ticket, { hora: true });
   if (columna === 'tecnico') return estaSinAsignar(ticket) ? 'Sin asignar' : nombrePresentable(valor);
   if (columna === 'creador') return nombrePresentable(valor);
+  if (columna === 'prioridad') return textoPrioridad(ticket);
   if (['grupo', 'categoria', 'subcategoria', 'elemento'].includes(columna)) return textoDeCatalogo(valor);
   return valor;
 };
@@ -101,7 +104,7 @@ function SolicitudesView({
   const [orden, setOrden] = useState(null); // { columna, descendente }; null = las más nuevas primero
   const [seleccion, setSeleccion] = useState(() => new Set());
   const [limiteFilas, setLimiteFilas] = useState(LOTE_FILAS);
-  const [masivo, setMasivo] = useState({ grupo: '', tecnico: '', estatus: '' });
+  const [masivo, setMasivo] = useState({ grupo: '', tecnico: '', prioridad: '', estatus: '' });
   const [enviando, setEnviando] = useState(false);
 
   // El filtro que llegó desde el panel de inicio se usa una sola vez
@@ -186,6 +189,7 @@ function SolicitudesView({
     if (columna === 'estatus') return ORDEN_ESTATUS[tipoEstatus(t.estatus)];
     // Primero el que menos tiempo tiene; los cerrados van al final
     if (columna === 'sla') return esTicketCerrado(t) ? Number.MAX_SAFE_INTEGER : calcularSLA(t, categorias).restanteMin;
+    if (columna === 'prioridad') return -pesoPrioridad(t); // el primer clic pone arriba lo más urgente
     if (columna === 'fecha' || columna === 'folio') return parsearFechaLocal(t.created_at || t.fecha)?.getTime() || 0;
     return normalizarTexto(textoCelda(t, columna));
   };
@@ -246,7 +250,7 @@ function SolicitudesView({
 
   const aplicarMasivo = async () => {
     const cambios = Object.fromEntries(Object.entries(masivo).filter(([, v]) => v));
-    if (Object.keys(cambios).length === 0) { avisar('Elige qué cambiar: grupo, técnico o estado.', 'info'); return; }
+    if (Object.keys(cambios).length === 0) { avisar('Elige qué cambiar: grupo, técnico, prioridad o estado.', 'info'); return; }
     const folios = [...seleccion];
     const detalle = cambios.estatus === 'Cerrado' ? ' Quedarán cerradas sin explicar cómo se resolvieron.' : '';
     if (!(await confirmar(`Se actualizarán ${folios.length} solicitudes.${detalle} ¿Continuar?`, { textoConfirmar: 'Aplicar', peligro: false }))) return;
@@ -255,7 +259,7 @@ function SolicitudesView({
       const datos = await pedirAlServidor('/api/tickets/masivo', { method: 'POST', body: JSON.stringify({ folios, ...cambios }) });
       avisar(`${datos.actualizados.length} solicitudes actualizadas.`, 'exito');
       setSeleccion(new Set());
-      setMasivo({ grupo: '', tecnico: '', estatus: '' });
+      setMasivo({ grupo: '', tecnico: '', prioridad: '', estatus: '' });
       onRecargar();
     } catch (e) { avisar(e.message, 'error'); } finally { setEnviando(false); }
   };
@@ -286,6 +290,7 @@ function SolicitudesView({
       { titulo: 'Folio', valor: t => t.folio },
       { titulo: 'Fecha', valor: t => t.fecha },
       { titulo: 'Estatus', valor: t => t.estatus },
+      { titulo: 'Prioridad', valor: textoPrioridad },
       { titulo: 'Solicitante', valor: t => t.creador },
       { titulo: 'Técnico', valor: t => t.tecnico },
       { titulo: 'Campaña', valor: t => t.campana },
@@ -451,6 +456,10 @@ function SolicitudesView({
               <option value="">Técnico: sin cambio</option>
               {tecnicos.map(t => <option key={t} value={t}>{nombrePresentable(t)}</option>)}
             </select>
+            <select value={masivo.prioridad} onChange={(e) => setMasivo(m => ({ ...m, prioridad: e.target.value }))} aria-label="Cambiar prioridad" className={`${FILTRO_COLUMNA} !py-2`}>
+              <option value="">Prioridad: sin cambio</option>
+              {PRIORIDADES.map(p => <option key={p.clave} value={p.clave}>{p.texto}</option>)}
+            </select>
             <select value={masivo.estatus} onChange={(e) => setMasivo(m => ({ ...m, estatus: e.target.value }))} aria-label="Cambiar estado" className={`${FILTRO_COLUMNA} !py-2`}>
               <option value="">Estado: sin cambio</option>
               <option value="Abierto">Abierto</option>
@@ -477,7 +486,7 @@ function SolicitudesView({
                 <p className="text-xs text-slate-400 mt-1">
                   {esCliente ? '' : `${nombrePresentable(ticket.creador)} · `}{fechaDeTicket(ticket, { hora: true })} · {estaSinAsignar(ticket) ? 'Sin técnico' : `Atiende ${nombrePresentable(ticket.tecnico)}`}
                 </p>
-                {esAdmin && <div className="mt-2.5"><EtiquetaSla ticket={ticket} categorias={categorias} /></div>}
+                {esAdmin && <div className="mt-2.5 flex flex-wrap items-center gap-3"><EtiquetaSla ticket={ticket} categorias={categorias} />{esPrioritaria(ticket) && <EtiquetaPrioridad ticket={ticket} />}</div>}
                 <div className="flex items-center gap-2 mt-3">
                   {accionesPrincipales(ticket)}
                   {esAdmin && <span className="ml-auto flex">{accionesAdmin(ticket)}</span>}
@@ -542,6 +551,7 @@ function SolicitudesView({
                     <td className="px-3 py-2.5"><EtiquetaEstatus estatus={ticket.estatus} /></td>
                     {esAdmin && <td className="px-3 py-2.5"><EtiquetaSla ticket={ticket} categorias={categorias} /></td>}
                     {activeColumns.map(c => {
+                      if (c === 'prioridad') return <td key={c} className="px-3 py-2.5"><EtiquetaPrioridad ticket={ticket} /></td>;
                       const texto = textoCelda(ticket, c) || '—';
                       return <td key={c} title={c === 'asunto' ? texto : undefined} className={`px-3 py-2.5 truncate ${c === 'asunto' ? 'max-w-64 text-slate-100' : 'max-w-48'}`}>{texto}</td>;
                     })}

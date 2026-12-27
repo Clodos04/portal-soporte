@@ -44,7 +44,7 @@ const responder = (q, params) => {
   if (/SELECT COUNT\(\*\) AS total FROM ticket_adjuntos/.test(q)) return [{ total: 0 }];
   if (/FROM ticket_adjuntos WHERE id/.test(q)) return [{ id: 9, folio: 'F2', nombre_archivo: 'x.pdf', nombre_original: 'x.pdf', tipo: 'application/pdf' }];
   if (/FROM usuarios WHERE username/.test(q)) return [];
-  if (/SELECT id, (estatus, nivel, password|username, nombre, paterno) FROM usuarios/.test(q)) return usuariosBd.map(u => ({ ...u }));
+  if (/SELECT id, [\w, ]*username, nombre, paterno FROM usuarios$/.test(q)) return usuariosBd.map(u => ({ ...u }));
   if (/SELECT \* FROM usuarios$/.test(q)) return [
     { id: 1, username: 'a', password: '$2b$10$xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', nombre: 'ADMIN', paterno: 'PRUEBA', nivel: 'ADMINISTRADOR', estatus: 'ACTIVO', campana: 'X', gruposAsignados: '["SOPORTE"]' }
   ];
@@ -469,11 +469,33 @@ setTimeout(async () => {
     ok(motivo === 'io server disconnect' && reintento === 'rechazado', 'socket: un usuario dado de baja pierde su conexión en vivo y no puede volver a conectarse', `${motivo} / ${reintento}`);
 
     // Revisión final: en todas las pruebas anteriores, ningún cliente recibió avisos de soporte ni de folios ajenos
-    const ajenos = (sock, propios) => sock.historial.filter(r => ['incidenteMasivo', 'urgenteFueraHorario', 'actividadesCambio'].includes(r.ev) || (r.d && r.d.folio && !propios.includes(r.d.folio)));
+    const ajenos = (sock, propios) => sock.historial.filter(r => ['incidenteMasivo', 'urgenteFueraHorario', 'actividadesCambio', 'ticketNuevo'].includes(r.ev) || (r.d && r.d.folio && !propios.includes(r.d.folio)));
     const ajenosCliente = ajenos(sCliente, ['F1', 'F3', folioCliente, folioCentinela, folioCopia]);
     const ajenosOtra = ajenos(sOtra, ['F2', 'F3', 'F4']);
     ok(ajenosCliente.length === 0 && ajenosOtra.length === 0, 'socket: ningún cliente recibió avisos de soporte ni de folios ajenos en toda la prueba', JSON.stringify({ ajenosCliente, ajenosOtra }));
     conectados.forEach(x => x.close());
+
+    // --- centro de ayuda, notas internas, reapertura, avisos y contraseña propia
+    for (const [metodo, ruta] of [['GET', '/api/ayuda'], ['GET', '/api/notificaciones'], ['POST', '/api/tickets/F1/reabrir'], ['PUT', '/api/me/password']]) {
+      [s] = await llamar(metodo, ruta, null, metodo === 'GET' ? undefined : {});
+      ok(s === 401, `sin sesión: ${metodo} ${ruta} 401`, s);
+    }
+    for (const [metodo, ruta, cuerpo] of [['POST', '/api/ayuda', { titulo: 'Un artículo', contenido: 'Texto de prueba largo' }], ['PUT', '/api/ayuda/1', { titulo: 'Un artículo', contenido: 'Texto de prueba largo' }], ['DELETE', '/api/ayuda/1'], ['POST', '/api/tickets/F1/notas', { texto: 'hola' }], ['DELETE', '/api/tickets/F1/notas/1']]) {
+      const antes = consultas.length;
+      [s] = await llamar(metodo, ruta, cliente, cuerpo);
+      ok(s === 403 && !consultas.slice(antes).some(c => /^(INSERT|UPDATE|DELETE)/i.test(c.q)), `un cliente no puede: ${metodo} ${ruta}`, s);
+    }
+    [s] = await llamar('POST', '/api/tickets/F2/reabrir', cliente, { motivo: 'quiero ver lo ajeno' });
+    ok(s === 403 || s === 404, 'un cliente no reabre la solicitud de otra persona', s);
+    [s] = await llamar('POST', '/api/tickets/F5/reabrir', cliente, { motivo: 'no' });
+    ok(s === 400, 'reabrir pide contar qué sigue fallando', s);
+    {
+      const antes = consultas.length;
+      await llamar('GET', '/api/notificaciones?username=otra.persona', cliente);
+      await llamar('POST', '/api/notificaciones/leidas', cliente, { username: 'otra.persona', folio: 'F2' });
+      const propias = consultas.slice(antes).filter(c => /notificaciones/.test(c.q));
+      ok(propias.length >= 2 && propias.every(c => /username = \?/.test(c.q) && c.params.includes('c') && !c.params.includes('otra.persona')), 'los avisos son siempre los de la propia sesión', JSON.stringify(propias.map(c => c.params)));
+    }
 
     // --- errores sin detalles internos
     const mal = await fetch(`http://127.0.0.1:${PUERTO}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cliente }, body: '{esto no es json' });

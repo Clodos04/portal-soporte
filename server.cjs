@@ -95,6 +95,8 @@ app.use(cors({ origin: ORIGENES_PERMITIDOS.length > 0 ? ORIGENES_PERMITIDOS : fa
 // ESTO HACE QUE LA CARPETA PUBLIC SEA ACCESIBLE PÚBLICAMENTE (Soluciona el audio 404)
 app.use(express.static(path.join(__dirname, 'public')));
 
+// `timezone: 'Z'`: las fechas se guardan ya en hora de México y deben leerse tal cual están escritas.
+// Sin esto se recorrían 6 horas si el servidor corre en un equipo que no está en UTC (el contenedor de hoy sí lo está).
 // 1. Conexión principal para Tickets y lógica general (sav) – pool con reconexión automática
 const db = mysql.createPool({
   host: process.env.DB_HOST,
@@ -104,7 +106,8 @@ const db = mysql.createPool({
   port: process.env.DB_PORT || 3306,
   waitForConnections: true,
   connectionLimit: 10,
-  enableKeepAlive: true
+  enableKeepAlive: true,
+  timezone: 'Z'
 });
 
 // 2. Conexión dedicada para Centinela (usar un usuario de SOLO LECTURA, no root)
@@ -116,7 +119,8 @@ const dbCentinela = mysql.createPool({
   port: process.env.CENTINELA_PORT || 3306,
   waitForConnections: true,
   connectionLimit: 5,
-  enableKeepAlive: true
+  enableKeepAlive: true,
+  timezone: 'Z'
 });
 
 db.getConnection((err, conn) => {
@@ -177,7 +181,7 @@ const huellaPassword = (guardada) => crypto.createHmac('sha256', JWT_SECRET).upd
 
 const emitirSesion = (res, usuario) => {
   const huella = huellaPassword(usuario.passwordGuardada);
-  estadoUsuarios.set(Number(usuario.id), { activo: true, admin: usuario.nivelNormalizado === 'ADMINISTRADOR', huella });
+  estadoUsuarios.set(Number(usuario.id), { id: usuario.id, activo: true, admin: usuario.nivelNormalizado === 'ADMINISTRADOR', huella, username: usuario.username, nombre: usuario.nombreCompleto });
   const token = jwt.sign(
     { id: usuario.id, username: usuario.username, nivel: usuario.nivelNormalizado, nombre: usuario.nombreCompleto, huella },
     JWT_SECRET,
@@ -198,10 +202,13 @@ let ultimoRefrescoUsuarios = 0;
 let inicioRefrescoUsuarios = 0;
 const refrescarEstadoUsuarios = () => {
   const inicio = Date.now();
-  db.query('SELECT id, estatus, nivel, password FROM usuarios', (err, filas) => {
+  db.query('SELECT id, estatus, nivel, password, username, nombre, paterno FROM usuarios', (err, filas) => {
     if (err || !Array.isArray(filas) || filas.length === 0) return;
     estadoUsuarios.clear();
-    filas.forEach(u => estadoUsuarios.set(Number(u.id), { activo: String(u.estatus || '').toUpperCase() === 'ACTIVO', admin: String(u.nivel || '').toUpperCase().includes('ADMIN'), huella: huellaPassword(u.password) }));
+    filas.forEach(u => estadoUsuarios.set(Number(u.id), {
+      id: u.id, activo: String(u.estatus || '').toUpperCase() === 'ACTIVO', admin: String(u.nivel || '').toUpperCase().includes('ADMIN'),
+      huella: huellaPassword(u.password), username: u.username, nombre: `${u.nombre || ''} ${u.paterno || ''}`.trim()
+    }));
     inicioRefrescoUsuarios = inicio;
     estadoUsuariosListo = true;
     ultimoRefrescoUsuarios = Date.now();
@@ -218,7 +225,14 @@ const sesionVigente = (sesion) => {
   // La contraseña cambió después de iniciar esta sesión: hay que entrar con la nueva. Una sesión recién emitida
   // (posterior a la última lectura de usuarios) no se descarta. Las sesiones anteriores a esta versión no traen huella.
   if (sesion.huella && e.huella && sesion.huella !== e.huella && (sesion.iat + 1) * 1000 <= inicioRefrescoUsuarios) return null;
-  return { ...sesion, nivel: e.admin ? 'ADMINISTRADOR' : 'CLIENTE' };
+  // El nombre y el usuario vigentes: si soporte los corrige, la sesión abierta sigue viendo sus solicitudes
+  return { ...sesion, nivel: e.admin ? 'ADMINISTRADOR' : 'CLIENTE', nombre: e.nombre || sesion.nombre, username: e.username || sesion.username };
+};
+// Persona activa a partir de su nombre completo (los tickets guardan nombres, no usuarios)
+const usuarioPorNombre = (nombre) => {
+  const buscado = claveNombre(nombre);
+  if (!buscado) return null;
+  return [...estadoUsuarios.values()].find(u => u.activo && claveNombre(u.nombre) === buscado) || null;
 };
 
 // Intentos fallidos por nombre de usuario (además del límite por IP): frena a quien prueba contraseñas desde varias IP
@@ -257,6 +271,7 @@ const requireAdmin = (req, res, next) => {
 
 // Definición compartida con scripts/migrar-passwords.cjs (mismo patrón de hash y mismo costo de bcrypt)
 const { esHashBcrypt, hashPassword } = require('./passwords.cjs');
+const cuentas = require('./servidor/cuenta.cjs');
 
 // Nunca exponer la contraseña al cliente
 const sanitizarUsuario = (u) => {
@@ -271,15 +286,35 @@ const parseJsonSeguro = (v) => {
 
 // Evita "mass assignment": solo se escriben columnas que realmente existen en la tabla (y nunca `id`)
 const columnasTabla = {};
-['tickets', 'encuestas'].forEach(tabla => {
+const leerColumnas = (tabla, listo = () => {}) => {
   db.query(`SHOW COLUMNS FROM ${tabla}`, (err, cols) => {
     if (err) return console.error(`No se pudieron leer columnas de ${tabla}:`, err.message);
     columnasTabla[tabla] = new Set(cols.map(c => c.Field));
+    listo();
+  });
+};
+const tieneColumna = (tabla, columna) => !!columnasTabla[tabla] && columnasTabla[tabla].has(columna);
+// Columnas que agregan las versiones nuevas. Solo se crean las que falten; nunca se borra ni se cambia una existente.
+// Si el usuario de la base no tiene permiso, el portal sigue funcionando sin ellas.
+const COLUMNAS_NUEVAS = [
+  ['prioridad', 'VARCHAR(20) NULL'],
+  ['fecha_asignacion', 'DATETIME NULL'],
+  ['fecha_reapertura', 'DATETIME NULL'],
+  ['reaperturas', 'INT NOT NULL DEFAULT 0']
+];
+leerColumnas('encuestas');
+leerColumnas('tickets', () => {
+  const faltan = COLUMNAS_NUEVAS.filter(([columna]) => !tieneColumna('tickets', columna));
+  if (faltan.length === 0) return;
+  db.query(`ALTER TABLE tickets ${faltan.map(([columna, tipo]) => `ADD COLUMN ${columna} ${tipo}`).join(', ')}`, (err) => {
+    if (err) return console.error('No se pudieron agregar columnas a tickets:', err.message);
+    console.log(`Columnas agregadas a tickets: ${faltan.map(([columna]) => columna).join(', ')}`);
+    leerColumnas('tickets');
   });
 });
 // Tickets cerrados antes de existir fecha_cierre: se toma su última modificación (solo rellena los vacíos).
 setTimeout(() => {
-  if (columnasTabla.tickets && columnasTabla.tickets.has('fecha_cierre')) {
+  if (tieneColumna('tickets', 'fecha_cierre')) {
     db.query("UPDATE tickets SET fecha_cierre = updated_at WHERE LOWER(estatus) LIKE '%cerrado%' AND fecha_cierre IS NULL AND updated_at IS NOT NULL", (err) => {
       if (err) console.error('No se pudo rellenar fecha_cierre:', err.message);
     });
@@ -421,6 +456,10 @@ const revisarSalasConectadas = () => {
       socket.data.sesion = sesion;
       if (sesion.nivel === 'ADMINISTRADOR') socket.join('soporte');
       else socket.leave('soporte');
+      // Si cambió su nombre o su usuario, pasa a las salas nuevas
+      const propias = [salaUsuario(sesion.username), salaPersona(sesion.nombre)].filter(Boolean);
+      [...socket.rooms].filter(sala => /^(usuario|persona):/.test(sala) && !propias.includes(sala)).forEach(sala => socket.leave(sala));
+      propias.forEach(sala => socket.join(sala));
     }
   } catch (e) { console.error('No se pudieron revisar las conexiones en vivo:', e.message); }
 };
@@ -465,6 +504,13 @@ const limitadorLogin = rateLimit({
   message: { error: 'Demasiados intentos fallidos. Espera 15 minutos e inténtalo de nuevo.' }
 });
 
+// Cambiar la propia contraseña pide la actual: también se limita para que nadie la adivine en una sesión ajena
+const limitadorPassword = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 8, skipSuccessfulRequests: true, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: (req) => `cuenta-${req.sesion.id}`,
+  message: { error: 'Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.' }
+});
+
 const handleLogin = (req, res) => {
   const username = String((req.body && req.body.username) || '');
   const password = String((req.body && req.body.password) || '');
@@ -477,15 +523,7 @@ const handleLogin = (req, res) => {
     const usuario = results[0];
 
     // Compatibilidad: si la contraseña aún está en texto plano, se valida y se migra a bcrypt automáticamente.
-    let valida = false;
-    if (esHashBcrypt(usuario.password)) {
-      valida = bcrypt.compareSync(password, usuario.password);
-    } else {
-      const a = Buffer.from(String(usuario.password || ''));
-      const b = Buffer.from(password);
-      valida = a.length === b.length && crypto.timingSafeEqual(a, b);
-    }
-    if (!valida) { registrarFalloLogin(username, req.ip); return res.status(401).json({ error: 'Credenciales incorrectas o usuario inactivo.' }); }
+    if (!cuentas.coincidePassword(password, usuario.password)) { registrarFalloLogin(username, req.ip); return res.status(401).json({ error: 'Credenciales incorrectas o usuario inactivo.' }); }
     intentosPorUsuario.delete(username.toLowerCase());
 
     if (esHashBcrypt(usuario.password)) return responderLogin(res, usuario, usuario.password);
@@ -609,13 +647,13 @@ app.get(['/api/tickets', '/tickets'], (req, res) => {
   const paramsMios = esAdminSesion ? [] : [miNombre];
   const formatear = (results) => results
     .filter(t => esAdminSesion || (miNombre && claveNombre(t.creador) === miNombre))
-    .map(t => ({ ...t, notas: parseJsonSeguro(t.notas) }));
+    .map(t => ({ ...t, notas: esAdminSesion ? parseJsonSeguro(t.notas) : [] })); // las notas internas son solo de soporte
 
   // Carga reciente: /api/tickets?reciente=90 devuelve TODOS los tickets activos más los cerrados en los últimos
   // N días (1–3650). La cabecera X-Total-Count trae el total de la tabla para avisar que hay historial sin cargar.
   if (req.query.reciente !== undefined) {
     const dias = Math.min(Math.max(parseInt(req.query.reciente, 10) || 90, 1), 3650);
-    const momentoCierre = (columnasTabla.tickets && columnasTabla.tickets.has('fecha_cierre'))
+    const momentoCierre = tieneColumna('tickets', 'fecha_cierre')
       ? 'COALESCE(fecha_cierre, updated_at, created_at)' : 'COALESCE(updated_at, created_at)';
     // Importante: NO devolver el resultado de db.query (Express 5 lo trataría como promesa y mysql2 lanza un error)
     db.query(`SELECT COUNT(*) AS total FROM tickets ${soloMios && `WHERE ${soloMios}`}`, paramsMios, (errCount, cnt) => {
@@ -671,6 +709,7 @@ app.get(['/api/tickets/contar-hoy', '/tickets/contar-hoy'], (req, res) => {
 });
 
 const continuarInsercionTicket = (ticketData, res, actor = 'Sistema', opcionesCreacion = {}) => {
+  const sesion = res.req.sesion;
   const { fechaSolo, fechaHora, horaCorta, diaSemana } = obtenerFechaHoraMexico();
   const anioMesActual = fechaSolo.slice(0, 7);
   const catUpper = (ticketData.categoria || '').toUpperCase();
@@ -709,12 +748,13 @@ const continuarInsercionTicket = (ticketData, res, actor = 'Sistema', opcionesCr
     }
     ticketData.fecha = fechaSolo;
     ticketData.created_at = fechaHora;
+    if (hayTecnico(ticketData.tecnico)) ticketData.fecha_asignacion = fechaHora;
 
     db.query('INSERT INTO tickets SET ?', filtrarColumnas('tickets', ticketData), (err, result) => {
       if (err) return errorServidor(res, err);
       db.query('INSERT INTO mensajes_chat (folio, remitente, texto, hora) VALUES (?, ?, ?, ?)', [ticketData.folio, 'Sistema', primerMensaje, horaCorta], () => {
         avisarTicket('ticketActualizado', ticketData.folio, [ticketData.creador]);
-        if (!fueraDeHorario) alCrearTicketAsistente(ticketData);
+        if (!fueraDeHorario) { alCrearTicketAsistente(ticketData); anunciarTicketNuevo(ticketData); avisos.cambioTicket({ ...ticketData, tecnico: '' }, { tecnico: ticketData.tecnico }, sesion); }
         else registrarAuditoria(ticketData.folio, 'Sistema', 'CIERRE_AUTOMATICO', [{ campo: 'estatus', anterior: 'Abierto', nuevo: 'Cerrado (fuera de horario)' }]);
         if (urgente) {
           registrarAuditoria(ticketData.folio, 'Sistema', 'URGENTE_FUERA_HORARIO', [{ campo: 'motivo', anterior: null, nuevo: masivo ? 'falla masiva' : 'categoría urgente' }]);
@@ -787,6 +827,70 @@ const siguienteFolio = (foliosDeHoy, prefijo) => {
   return `${prefijo}${String(numero + 1).padStart(2, '0')}`; // Ej: 16102601
 };
 
+// Folios que ya se usaron hoy, incluidos los de tickets eliminados: si se reutilizara un folio, el ticket nuevo
+// heredaría el historial de cambios del anterior.
+const foliosDeHoy = (fechaSolo, prefijo, cb) => {
+  db.query('SELECT folio FROM tickets WHERE DATE(fecha) = ? OR folio LIKE ?', [fechaSolo, `${prefijo}%`], (err, filas) => {
+    if (err) return cb(err);
+    db.query('SELECT DISTINCT folio FROM auditoria_tickets WHERE folio LIKE ?', [`${prefijo}%`], (errAud, usados) => {
+      const folios = new Set(filas.map(r => String(r.folio)));
+      if (!errAud && Array.isArray(usados)) usados.forEach(r => folios.add(String(r.folio)));
+      cb(null, [...folios].map(folio => ({ folio })));
+    });
+  });
+};
+
+// ---- Prioridad: sale del elemento elegido en el catálogo; soporte la puede cambiar en cada ticket ----
+const PRIORIDADES = ['BAJA', 'MEDIA', 'ALTA', 'URGENTE'];
+let prioridadesCatalogo = new Map(); // "categoria|subcategoria|elemento" -> prioridad
+const claveCatalogo = (...partes) => partes.map(p => sinAcentos(String(p || '')).trim().toUpperCase()).join('|');
+const cargarPrioridades = () => {
+  db.query('SELECT nombre, subcategorias FROM categorias', (err, filas) => {
+    if (err || !Array.isArray(filas)) return;
+    const mapa = new Map();
+    filas.forEach(cat => parseJsonSeguro(cat.subcategorias).forEach(sub => {
+      if (!sub || !Array.isArray(sub.elementos)) return;
+      sub.elementos.forEach(el => { if (el && PRIORIDADES.includes(el.prioridad)) mapa.set(claveCatalogo(cat.nombre, sub.nombre, el.nombre), el.prioridad); });
+    }));
+    prioridadesCatalogo = mapa;
+  });
+};
+cargarPrioridades();
+const prioridadInicial = (t) => {
+  if (PRIORIDADES.includes(t.prioridad)) return t.prioridad;
+  if (esUrgente(t)) return 'URGENTE';
+  return prioridadesCatalogo.get(claveCatalogo(t.categoria, t.subcategoria, t.elemento)) || 'MEDIA';
+};
+
+// Lo que decide el servidor y nunca se acepta del navegador
+const CAMPOS_DEL_SERVIDOR = ['fecha_cierre', 'fecha_asignacion', 'fecha_reapertura', 'reaperturas'];
+const estaCerrado = (estatus) => String(estatus || '').toLowerCase().includes('cerrado');
+const hayTecnico = (tecnico) => !['', 'sin asignar', 'pendiente', 'ninguno'].includes(claveNombre(tecnico));
+
+/** Fechas que cambian junto con el estado o el técnico de un ticket. */
+const fechasPorCambio = (anterior, cambios, ahora) => {
+  const fechas = {};
+  if (!anterior) return fechas;
+  const eraCerrado = estaCerrado(anterior.estatus);
+  if (cambios.estatus !== undefined) {
+    // El SLA se mide hasta el cierre: se fija al cerrar y se limpia al reabrir. Editar un ticket ya cerrado no lo mueve.
+    if (!estaCerrado(cambios.estatus)) {
+      fechas.fecha_cierre = null;
+      if (eraCerrado) Object.assign(fechas, { fecha_reapertura: ahora, reaperturas: (Number(anterior.reaperturas) || 0) + 1 });
+    } else if (!eraCerrado) fechas.fecha_cierre = ahora;
+    else if (!anterior.fecha_cierre) fechas.fecha_cierre = anterior.updated_at; // cerrado antes de existir esta columna
+  }
+  // Primera atención: la primera vez que alguien lo toma
+  const loToman = (cambios.tecnico !== undefined && hayTecnico(cambios.tecnico)) || /proceso/i.test(cambios.estatus || '');
+  if (loToman && !anterior.fecha_asignacion && !hayTecnico(anterior.tecnico) && !eraCerrado) fechas.fecha_asignacion = ahora;
+  return fechas;
+};
+
+// Aviso en vivo a soporte: llegó una solicitud (o alguien reabrió la suya)
+const anunciarTicketNuevo = (t, reabierto = false) => io.to('soporte').emit('ticketNuevo', {
+  folio: t.folio, asunto: t.asunto || t.subcategoria || '', creador: t.creador || '', campana: t.campana || '', prioridad: t.prioridad || '', tecnico: hayTecnico(t.tecnico) ? t.tecnico : '', reabierto
+});
+
 // Lo único que un cliente decide al crear su solicitud; cualquier otro campo que mande se ignora.
 const CAMPOS_CLIENTE_TICKET = ['asunto', 'descripcion', 'campana', 'equipo', 'nivel', 'modo', 'categoria', 'subcategoria', 'elemento', 'tipo_solicitud'];
 const datosDeCliente = (cuerpo) => {
@@ -800,6 +904,8 @@ app.post(['/api/tickets', '/tickets'], (req, res) => {
   const ticketData = req.sesion.nivel === 'ADMINISTRADOR' ? { ...req.body } : datosDeCliente(req.body || {});
   delete ticketData.archivos;
   delete ticketData.yaGuardadoEnBD;
+  CAMPOS_DEL_SERVIDOR.forEach(k => delete ticketData[k]);
+  ticketData.prioridad = prioridadInicial(ticketData);
   // Un cliente siempre crea un ticket abierto, sin técnico y a su propio nombre; solo soporte decide eso
   if (!(req.sesion && req.sesion.nivel === 'ADMINISTRADOR')) {
     ticketData.estatus = 'Abierto';
@@ -811,8 +917,8 @@ app.post(['/api/tickets', '/tickets'], (req, res) => {
 
   const { fechaSolo, fechaHora, horaCorta, prefijoFolio } = obtenerFechaHoraMexico();
 
-  // Contamos cuántos tickets hay hoy en la BD para garantizar formato DDMMYYNN sin duplicados
-  db.query('SELECT folio FROM tickets WHERE DATE(fecha) = ? OR folio LIKE ?', [fechaSolo, `${prefijoFolio}%`], (errCount, rowsHoy) => {
+  // Los folios de hoy, para dar el siguiente DDMMYYNN sin repetir
+  foliosDeHoy(fechaSolo, prefijoFolio, (errCount, rowsHoy) => {
     if (errCount) return errorServidor(res, errCount);
 
     // Forzamos siempre el formato DDMMYYNN generado por el servidor
@@ -864,6 +970,7 @@ app.post(['/api/tickets', '/tickets'], (req, res) => {
           db.query('INSERT INTO mensajes_chat (folio, remitente, texto, hora) VALUES (?, ?, ?, ?)', [nuevoFolio, 'Sistema', textoMensaje, horaCorta], (errChat) => {
             if (errChat) console.error("Error al registrar mensaje en chat:", errChat);
             avisarTicket('ticketActualizado', nuevoFolio, [ticketData.creador]);
+            if (!esSubsecuente) anunciarTicketNuevo(ticketData);
             registrarAuditoria(nuevoFolio, nombreActor(req), 'CREADO', [{ campo: 'asunto', anterior: null, nuevo: ticketData.asunto || ticketData.subcategoria || '' }]);
             res.json({ message: 'Ticket creado exitosamente', id: result.insertId, folio: nuevoFolio, esSubsecuente, fecha: fechaSolo });
           });
@@ -880,7 +987,9 @@ app.put(['/api/tickets/:folio', '/tickets/:folio'], (req, res) => {
   delete ticketData.folio;
   delete ticketData.archivos;
   delete ticketData.yaGuardadoEnBD;
-  delete ticketData.fecha_cierre; // la fecha de cierre la decide el servidor, nunca el cliente
+  delete ticketData.notas; // tienen su propia ruta: así dos técnicos pueden escribir a la vez sin borrarse
+  CAMPOS_DEL_SERVIDOR.forEach(k => delete ticketData[k]);
+  if (ticketData.prioridad !== undefined && !PRIORIDADES.includes(ticketData.prioridad)) return res.status(400).json({ error: 'Esa prioridad no existe.' });
   // «Tomar ticket»: solo vale si nadie más lo tomó antes (dos técnicos pueden darle clic casi al mismo tiempo)
   const tomar = ticketData.tomar === true;
   delete ticketData.tomar;
@@ -904,15 +1013,7 @@ app.put(['/api/tickets/:folio', '/tickets/:folio'], (req, res) => {
       }
     }
 
-    // El SLA se mide hasta el momento del cierre. Solo se fija al pasar a Cerrado y se limpia al reabrir;
-    // editar un ticket ya cerrado (notas, técnico…) no mueve esa fecha.
-    if (ticketData.estatus !== undefined) {
-      const seraCerrado = String(ticketData.estatus).toLowerCase().includes('cerrado');
-      const yaCerrado = anterior && String(anterior.estatus || '').toLowerCase().includes('cerrado');
-      if (!seraCerrado) ticketData.fecha_cierre = null;
-      else if (!yaCerrado) ticketData.fecha_cierre = ticketData.updated_at;
-      else if (!anterior.fecha_cierre) ticketData.fecha_cierre = anterior.updated_at; // ticket cerrado antes de existir esta columna
-    }
+    Object.assign(ticketData, fechasPorCambio(anterior, ticketData, ticketData.updated_at));
 
     const libre = tomar ? " AND (tecnico IS NULL OR TRIM(tecnico) IN ('', 'Sin Asignar') OR tecnico = ?)" : '';
     db.query(`UPDATE tickets SET ? WHERE folio = ?${libre}`, [filtrarColumnas('tickets', ticketData), req.params.folio, ...(tomar ? [ticketData.tecnico] : [])], (err, result) => {
@@ -924,9 +1025,6 @@ app.put(['/api/tickets/:folio', '/tickets/:folio'], (req, res) => {
         const cambios = CAMPOS_AUDITADOS
           .filter(c => ticketData[c] !== undefined && String(ticketData[c] ?? '') !== String(anterior[c] ?? ''))
           .map(c => ({ campo: c, anterior: anterior[c], nuevo: ticketData[c] }));
-        if (ticketData.notas !== undefined && String(ticketData.notas ?? '') !== String(anterior.notas ?? '')) {
-          cambios.push({ campo: 'notas', anterior: null, nuevo: 'Notas actualizadas' });
-        }
         const accion = cambios.some(c => c.campo === 'estatus') ? 'CAMBIO_ESTATUS'
           : cambios.some(c => c.campo === 'tecnico') ? 'ASIGNACION' : 'EDICION';
         registrarAuditoria(req.params.folio, actor, accion, cambios);
@@ -934,6 +1032,7 @@ app.put(['/api/tickets/:folio', '/tickets/:folio'], (req, res) => {
 
       // Si soporte cambió el creador, se avisa a quien lo tenía y a quien lo recibe
       avisarTicket('ticketActualizado', req.params.folio, anterior ? [anterior.creador, ticketData.creador] : undefined);
+      avisos.cambioTicket(anterior, ticketData, req.sesion);
       res.json({ message: 'Ticket actualizado correctamente' });
     });
   });
@@ -946,6 +1045,89 @@ const consulta = (sql, params = []) => new Promise((resolve, reject) => {
   db.query(sql, params, (err, rows) => (err ? reject(err) : resolve(rows)));
 });
 
+// Módulos aparte (carpeta servidor/)
+const avisos = require('./servidor/notificaciones.cjs')({ app, consulta, io, salaUsuario, usuarioPorNombre, fechaActual: obtenerFechaMySQL, errorServidor });
+require('./servidor/ayuda.cjs')({ app, consulta, requireAdmin, fechaActual: obtenerFechaMySQL, nombreActor, errorServidor });
+
+// ---- Notas internas: solo soporte las ve. Se guardan en fila para que dos notas a la vez no se borren entre sí ----
+let turnoNotas = Promise.resolve();
+const cambiarNotas = (folio, cambio) => {
+  const tarea = turnoNotas.then(async () => {
+    const [t] = await consulta('SELECT notas FROM tickets WHERE folio = ? LIMIT 1', [folio]);
+    if (!t) return null;
+    const actuales = parseJsonSeguro(t.notas);
+    const nuevas = cambio(Array.isArray(actuales) ? actuales : []);
+    await consulta('UPDATE tickets SET notas = ? WHERE folio = ?', [JSON.stringify(nuevas), folio]);
+    return nuevas;
+  });
+  turnoNotas = tarea.catch(() => {});
+  return tarea;
+};
+app.post(['/api/tickets/:folio/notas', '/tickets/:folio/notas'], requireAdmin, async (req, res) => {
+  const texto = String((req.body && req.body.texto) || '').trim().slice(0, 2000);
+  if (!texto) return res.status(400).json({ error: 'Escribe la nota antes de guardarla.' });
+  try {
+    const nota = { id: crypto.randomBytes(6).toString('hex'), texto, autor: nombreActor(req), fecha: obtenerFechaMySQL() };
+    const notas = await cambiarNotas(req.params.folio, (lista) => [...lista, nota].slice(-200));
+    if (!notas) return res.status(404).json({ error: 'No se encontró el ticket.' });
+    io.to('soporte').emit('ticketActualizado', { folio: req.params.folio });
+    res.json({ notas });
+  } catch (err) { errorServidor(res, err); }
+});
+app.delete(['/api/tickets/:folio/notas/:id', '/tickets/:folio/notas/:id'], requireAdmin, async (req, res) => {
+  let ajena = false;
+  try {
+    const notas = await cambiarNotas(req.params.folio, (lista) => lista.filter(n => {
+      if (!n || String(n.id) !== req.params.id) return true;
+      ajena = claveNombre(n.autor) !== claveNombre(nombreActor(req));
+      return ajena;
+    }));
+    if (!notas) return res.status(404).json({ error: 'No se encontró el ticket.' });
+    if (ajena) return res.status(403).json({ error: 'Solo quien escribió la nota puede borrarla.' });
+    io.to('soporte').emit('ticketActualizado', { folio: req.params.folio });
+    res.json({ notas });
+  } catch (err) { errorServidor(res, err); }
+});
+
+// ---- Reabrir: quien reportó (o soporte) la vuelve a abrir si la falla sigue, durante unos días después del cierre ----
+const DIAS_PARA_REABRIR = parseInt(process.env.DIAS_PARA_REABRIR, 10) || 7;
+app.post(['/api/tickets/:folio/reabrir', '/tickets/:folio/reabrir'], (req, res, next) => {
+  autorizarFolio(req, res, req.params.folio, next);
+}, async (req, res) => {
+  const motivo = String((req.body && req.body.motivo) || '').trim().slice(0, 1000);
+  if (motivo.length < 5) return res.status(400).json({ error: 'Cuenta qué sigue fallando para que el técnico pueda ayudarte.' });
+  const { folio } = req.params;
+  const esAdminSesion = req.sesion.nivel === 'ADMINISTRADOR';
+  try {
+    const [t] = await consulta('SELECT * FROM tickets WHERE folio = ? LIMIT 1', [folio]);
+    if (!t) return res.status(404).json({ error: 'No se encontró la solicitud.' });
+    if (!estaCerrado(t.estatus)) return res.status(409).json({ error: 'Esta solicitud ya está abierta.' });
+    if (!esAdminSesion) {
+      if (t.tipo_solicitud === 'CENTINELA') return res.status(409).json({ error: 'Los reportes de piezas dañadas no se reabren: crea uno nuevo.' });
+      const [{ dias }] = await consulta('SELECT TIMESTAMPDIFF(DAY, COALESCE(?, ?), ?) AS dias', [t.fecha_cierre || null, t.updated_at || t.created_at || null, obtenerFechaMySQL()]);
+      if (Number(dias) >= DIAS_PARA_REABRIR) return res.status(409).json({ error: `Solo se puede reabrir durante los ${DIAS_PARA_REABRIR} días siguientes al cierre. Crea una solicitud nueva.` });
+      const { fechaSolo, horaCorta, diaSemana } = obtenerFechaHoraMexico();
+      if (motivoSinAtencion(parseInt(horaCorta.slice(0, 2), 10), ventanaFueraDeHorario(), { dow: diaSemana, iso: fechaSolo }) && !esUrgente(t)) {
+        return res.status(409).json({ error: 'Soporte no está atendiendo en este momento. Vuelve a intentarlo dentro del horario de atención.' });
+      }
+    }
+    // Regresa con el mismo técnico si sigue activo; si no, a la fila de espera
+    const tecnico = hayTecnico(t.tecnico) && usuarioPorNombre(t.tecnico) ? t.tecnico : 'Sin Asignar';
+    const estatus = hayTecnico(tecnico) ? 'En Proceso' : 'Abierto';
+    const ahora = obtenerFechaMySQL();
+    const datos = { estatus, colorEstatus: colorDeEstatus(estatus), tecnico, updated_at: ahora, ...fechasPorCambio(t, { estatus }, ahora) };
+    const r = await consulta("UPDATE tickets SET ? WHERE folio = ? AND LOWER(estatus) LIKE '%cerrado%'", [filtrarColumnas('tickets', datos), folio]);
+    if (r.affectedRows === 0) return res.status(409).json({ error: 'Esta solicitud ya está abierta.' });
+    await consulta('INSERT INTO mensajes_chat (folio, remitente, texto, hora) VALUES (?, ?, ?, ?)', [folio, nombreActor(req), `Reabrí la solicitud: ${motivo}`, obtenerFechaHoraMexico().horaCorta]);
+    registrarAuditoria(folio, nombreActor(req), 'REABIERTO', [{ campo: 'motivo', anterior: null, nuevo: motivo }]);
+    avisarTicket('ticketActualizado', folio, [t.creador]);
+    anunciarTicketNuevo({ ...t, ...datos }, true);
+    avisos.reabierta({ ...t, tecnico }, motivo, req.sesion);
+    if (esAdminSesion) avisos.cambioTicket(t, { estatus }, req.sesion);
+    res.json({ message: 'Solicitud reabierta', estatus, tecnico, ...fechasPorCambio(t, { estatus }, ahora) });
+  } catch (err) { errorServidor(res, err); }
+});
+
 const colorDeEstatus = (estatus) => {
   const e = String(estatus || '').toUpperCase();
   if (e === 'CERRADO') return 'bg-red-500';
@@ -956,13 +1138,13 @@ const colorDeEstatus = (estatus) => {
 // Siguiente folio DDMMYYNN (mismo formato que al crear un ticket)
 const generarFolio = async () => {
   const { fechaSolo, prefijoFolio } = obtenerFechaHoraMexico();
-  const filas = await consulta('SELECT folio FROM tickets WHERE DATE(fecha) = ? OR folio LIKE ?', [fechaSolo, `${prefijoFolio}%`]);
+  const filas = await new Promise((resolve, reject) => foliosDeHoy(fechaSolo, prefijoFolio, (err, lista) => (err ? reject(err) : resolve(lista))));
   return siguienteFolio(filas, prefijoFolio);
 };
 
 const MAX_FOLIOS_MASIVO = 200;
 
-// Asigna grupo, técnico y/o estatus a varios folios a la vez. Cada cambio queda en la auditoría.
+// Asigna grupo, técnico, prioridad y/o estatus a varios folios a la vez. Cada cambio queda en la auditoría.
 app.post(['/api/tickets/masivo', '/tickets/masivo'], async (req, res) => {
   const folios = Array.isArray(req.body && req.body.folios)
     ? [...new Set(req.body.folios.map(f => String(f).trim()).filter(Boolean))] : [];
@@ -970,11 +1152,12 @@ app.post(['/api/tickets/masivo', '/tickets/masivo'], async (req, res) => {
   if (folios.length > MAX_FOLIOS_MASIVO) return res.status(400).json({ error: `Máximo ${MAX_FOLIOS_MASIVO} folios por operación.` });
 
   const cambios = {};
-  ['grupo', 'tecnico', 'estatus'].forEach(campo => {
+  ['grupo', 'tecnico', 'estatus', 'prioridad'].forEach(campo => {
     const valor = req.body[campo];
     if (typeof valor === 'string' && valor.trim() !== '') cambios[campo] = valor.trim().slice(0, 150);
   });
-  if (Object.keys(cambios).length === 0) return res.status(400).json({ error: 'Indica qué cambiar: grupo, técnico o estatus.' });
+  if (Object.keys(cambios).length === 0) return res.status(400).json({ error: 'Indica qué cambiar: grupo, técnico, prioridad o estado.' });
+  if (cambios.prioridad && !PRIORIDADES.includes(cambios.prioridad)) return res.status(400).json({ error: 'Esa prioridad no existe.' });
   if (cambios.estatus) cambios.colorEstatus = colorDeEstatus(cambios.estatus);
 
   const actor = nombreActor(req);
@@ -985,20 +1168,15 @@ app.post(['/api/tickets/masivo', '/tickets/masivo'], async (req, res) => {
     for (const folio of folios) {
       const previo = await consulta('SELECT * FROM tickets WHERE folio = ? LIMIT 1', [folio]);
       if (previo.length === 0) { noEncontrados.push(folio); continue; }
-      const datos = { ...cambios, updated_at: obtenerFechaMySQL() };
-      if (cambios.estatus) {
-        const seraCerrado = cambios.estatus.toLowerCase().includes('cerrado');
-        const yaCerrado = String(previo[0].estatus || '').toLowerCase().includes('cerrado');
-        if (!seraCerrado) datos.fecha_cierre = null;
-        else if (!yaCerrado) datos.fecha_cierre = datos.updated_at;
-        else if (!previo[0].fecha_cierre) datos.fecha_cierre = previo[0].updated_at;
-      }
+      const ahora = obtenerFechaMySQL();
+      const datos = { ...cambios, updated_at: ahora, ...fechasPorCambio(previo[0], cambios, ahora) };
       await consulta('UPDATE tickets SET ? WHERE folio = ?', [filtrarColumnas('tickets', datos), folio]);
       const detalle = CAMPOS_AUDITADOS
         .filter(c => cambios[c] !== undefined && String(cambios[c]) !== String(previo[0][c] ?? ''))
         .map(c => ({ campo: c, anterior: previo[0][c], nuevo: cambios[c] }));
       if (detalle.length > 0) registrarAuditoria(folio, actor, 'EDICION_MASIVA', detalle);
       actualizados.push(folio);
+      avisos.cambioTicket(previo[0], cambios, req.sesion);
       creadores.set(folio, previo[0].creador);
     }
   } catch (err) {
@@ -1020,7 +1198,7 @@ app.post(['/api/tickets/:folio/copiar', '/tickets/:folio/copiar'], async (req, r
     for (let i = 0; i < copias; i++) {
       const folio = await generarFolio();
       const datos = { ...origen[0] };
-      ['id', 'notas', 'resolucion', 'updated_at', 'fecha_cierre'].forEach(k => delete datos[k]);
+      ['id', 'notas', 'resolucion', 'updated_at', ...CAMPOS_DEL_SERVIDOR].forEach(k => delete datos[k]);
       Object.assign(datos, {
         folio, fecha: fechaSolo, created_at: fechaHora,
         estatus: 'Abierto', colorEstatus: 'bg-green-500', tecnico: 'Sin Asignar'
@@ -1230,6 +1408,18 @@ app.post(['/api/chat', '/chat'], (req, res) => {
   autorizarFolio(req, res, folio, () => procesarMensajeChat(req, res, { folio, remitente, texto }));
 });
 
+// Quien reportó dijo qué tanto le afecta: se guarda como prioridad, salvo que soporte ya la haya cambiado
+const guardarPrioridadIndicada = async (ticket, prioridad, quien) => {
+  try {
+    if (ticket.prioridad === prioridad) return;
+    const [{ total }] = await consulta("SELECT COUNT(*) AS total FROM auditoria_tickets WHERE folio = ? AND campo = 'prioridad'", [ticket.folio]);
+    if (Number(total) > 0) return;
+    await consulta('UPDATE tickets SET prioridad = ? WHERE folio = ?', [prioridad, ticket.folio]);
+    registrarAuditoria(ticket.folio, quien, 'EDICION', [{ campo: 'prioridad', anterior: ticket.prioridad, nuevo: prioridad }]);
+    avisarTicket('ticketActualizado', ticket.folio, [ticket.creador]);
+  } catch (err) { console.error('No se pudo guardar la prioridad indicada:', err); }
+};
+
 const procesarMensajeChat = (req, res, { folio, remitente, texto }) => {
   const { fechaSolo, horaCorta } = obtenerFechaHoraMexico();
   const horaActual = horaCorta; // la del servidor: el reloj de cada equipo puede estar mal
@@ -1239,6 +1429,7 @@ const procesarMensajeChat = (req, res, { folio, remitente, texto }) => {
     if (err) return res.status(500).json({ error: 'Error al guardar mensaje' });
 
     avisarTicket('nuevoMensajeChat', folio);
+    if (remitente !== 'Sistema') avisos.mensajeChat(folio, texto, req.sesion);
 
     if (!remitente || remitente.toUpperCase() === 'SISTEMA') {
       return res.json({ success: true, id: result.insertId });
@@ -1280,6 +1471,7 @@ const procesarMensajeChat = (req, res, { folio, remitente, texto }) => {
           if (evaluacion && evaluacion.textoRespuesta) {
             registrarUsoConsejo(folio, ticket, evaluacion);
             if (evaluacion.sinConsejo) registrarSinCoincidencia(folio, ticket, texto);
+            if (evaluacion.prioridad && claveNombre(remitente) === claveNombre(ticket.creador)) guardarPrioridadIndicada(ticket, evaluacion.prioridad, remitente);
             if (evaluacion.cerrarTicket) {
               const horaMexActual = obtenerFechaMySQL();
               db.query("UPDATE tickets SET estatus = 'Cerrado', colorEstatus = 'bg-red-600', updated_at = ?, fecha_cierre = ? WHERE folio = ?", [horaMexActual, horaMexActual, folio], (errCierre) => {
@@ -1306,6 +1498,22 @@ const procesarMensajeChat = (req, res, { folio, remitente, texto }) => {
 app.use(['/api/usuarios', '/usuarios'], (req, res, next) => {
   if (req.method !== 'GET') res.on('finish', refrescarEstadoUsuarios);
   next();
+});
+cuentas.registrarRutas({ app, consulta, limitador: limitadorPassword, emitirSesion, refrescarEstadoUsuarios, errorServidor });
+
+// Varias escrituras que van juntas: si una falla, no se guarda ninguna
+const enTransaccion = (trabajo) => new Promise((resolve, reject) => {
+  db.getConnection((errCon, con) => {
+    if (errCon) return reject(errCon);
+    const ejecutar = (sql, params = []) => new Promise((si, no) => con.query(sql, params, (err, filas) => (err ? no(err) : si(filas))));
+    ejecutar('START TRANSACTION')
+      .then(() => trabajo(ejecutar))
+      .then(async (resultado) => { await ejecutar('COMMIT'); con.release(); resolve(resultado); })
+      .catch(async (err) => {
+        try { await ejecutar('ROLLBACK'); con.release(); } catch (e) { con.destroy(); }
+        reject(err);
+      });
+  });
 });
 
 app.get(['/api/usuarios', '/usuarios'], (req, res) => {
@@ -1342,7 +1550,7 @@ const revisarUsuarioRepetido = (datos, idPropio, res, siguiente) => {
     if (nombre && (!actual || completo(actual) !== nombre) && otros.some(u => completo(u) === nombre)) {
       return res.status(409).json({ error: 'Ya hay una persona con ese nombre y apellido paterno. Agrega el segundo nombre para distinguirlas; si no, verían los tickets una de la otra.' });
     }
-    siguiente();
+    siguiente(otros, actual);
   });
 };
 
@@ -1379,19 +1587,35 @@ app.put(['/api/usuarios/:id', '/usuarios/:id'], (req, res) => {
   const hashNuevo = cambiarPass ? hashPassword(password.trim()) : null;
   if (hashNuevo) valores.push(hashNuevo);
   valores.push(id);
-  revisarUsuarioRepetido(req.body, id, res, () => db.query(`UPDATE usuarios SET ${campos} WHERE id = ?`, valores, (err, result) => {
-    if (err) return errorServidor(res, err);
-    if (result.affectedRows === 0) return res.status(404).json({ error: 'No se encontró el usuario.' });
-    // Al cambiar una contraseña se cierran las sesiones abiertas con la anterior. Si es la propia, esta sesión se renueva.
-    if (hashNuevo && Number(id) === Number(req.sesion.id)) {
-      emitirSesion(res, {
-        id: req.sesion.id, username: String(username).trim(), passwordGuardada: hashNuevo,
-        nivelNormalizado: String(nivel || '').toUpperCase().includes('ADMIN') ? 'ADMINISTRADOR' : 'CLIENTE',
-        nombreCompleto: `${nombre || ''} ${paterno || ''}`.trim()
+  revisarUsuarioRepetido(req.body, id, res, async (otros, previo) => {
+    const nombreNuevo = `${nombre || ''} ${paterno || ''}`.trim();
+    const nombrePrevio = previo ? `${previo.nombre || ''} ${previo.paterno || ''}`.trim() : '';
+    const usuarioPrevio = previo ? String(previo.username || '').trim() : '';
+    // Si dos personas tenían el mismo nombre no se puede saber de quién es cada ticket: ahí no se toca nada
+    const compartido = otros.some(u => claveNombre(`${u.nombre || ''} ${u.paterno || ''}`) === claveNombre(nombrePrevio));
+    try {
+      const { afectados, ticketsMovidos } = await enTransaccion(async (ejecutar) => {
+        const r = await ejecutar(`UPDATE usuarios SET ${campos} WHERE id = ?`, valores);
+        let movidos = 0;
+        if (r.affectedRows > 0 && nombrePrevio && nombreNuevo && nombrePrevio !== nombreNuevo && !compartido) movidos = await cuentas.renombrarPersona(ejecutar, nombrePrevio, nombreNuevo);
+        if (r.affectedRows > 0 && usuarioPrevio && usuarioPrevio !== String(username).trim()) await cuentas.renombrarUsuario(ejecutar, usuarioPrevio, String(username).trim());
+        return { afectados: r.affectedRows, ticketsMovidos: movidos };
       });
-    }
-    res.json({ message: 'Usuario actualizado correctamente' });
-  }));
+      if (afectados === 0) return res.status(404).json({ error: 'No se encontró el usuario.' });
+      // Al cambiar una contraseña se cierran las sesiones abiertas con la anterior. Si es la propia, esta sesión se renueva.
+      if (hashNuevo && Number(id) === Number(req.sesion.id)) {
+        emitirSesion(res, {
+          id: req.sesion.id, username: String(username).trim(), passwordGuardada: hashNuevo,
+          nivelNormalizado: String(nivel || '').toUpperCase().includes('ADMIN') ? 'ADMINISTRADOR' : 'CLIENTE',
+          nombreCompleto: nombreNuevo
+        });
+      }
+      if (ticketsMovidos > 0) avisarTicket('ticketActualizado', null, [nombrePrevio, nombreNuevo]);
+      // Si esa persona tiene el portal abierto, su pantalla toma el nombre, la campaña y los permisos nuevos
+      if (usuarioPrevio) io.to(salaUsuario(usuarioPrevio)).emit('cuentaActualizada', {});
+      res.json({ message: 'Usuario actualizado correctamente', registrosActualizados: ticketsMovidos });
+    } catch (err) { errorServidor(res, err); }
+  });
 });
 
 app.delete(['/api/usuarios/:id', '/usuarios/:id'], (req, res) => {
@@ -1563,6 +1787,7 @@ function guardarCategorias(categorias, res) {
         const confirmar = () => con.query('COMMIT', (errFin) => {
           if (errFin) return deshacer(errFin);
           con.release();
+          cargarPrioridades();
           res.json({ success: true, message: 'Categorías guardadas' });
         });
         if (values.length === 0) return confirmar();
@@ -1677,7 +1902,7 @@ app.post(['/api/encuestas/:id/feedback', '/encuestas/:id/feedback'], requireAdmi
 });
 
 app.get(['/api/kpis/tiempos', '/kpis/tiempos'], (req, res) => {
-  const conCierre = columnasTabla.tickets && columnasTabla.tickets.has('fecha_cierre');
+  const conCierre = tieneColumna('tickets', 'fecha_cierre');
   db.query(`SELECT id, folio, estatus, created_at, updated_at${conCierre ? ', fecha_cierre' : ''} FROM tickets`, (err, results) => {
     if (err) return errorServidor(res, err);
     // Solo cuentan los cerrados: uno abierto todavía no tiene tiempo de resolución
@@ -1733,6 +1958,7 @@ app.post(['/api/actividades', '/actividades'], (req, res) => {
     (err, r) => {
       if (err) return res.status(500).json({ error: 'No se pudo crear la actividad.' });
       io.to('soporte').emit('actividadesCambio', { asignado_a: asignado, titulo, accion: 'asignada' });
+      avisos.actividadAsignada(asignado, titulo, req.sesion);
       res.json({ id: r.insertId });
     }
   );
@@ -1758,6 +1984,7 @@ app.put(['/api/actividades/:id', '/actividades/:id'], (req, res) => {
       (errU) => {
         if (errU) return res.status(500).json({ error: 'No se pudo guardar la actividad.' });
         io.to('soporte').emit('actividadesCambio', { asignado_a: asignado, titulo, accion: asignado !== a.asignado_a ? 'asignada' : 'editada' });
+        if (asignado !== a.asignado_a) avisos.actividadAsignada(asignado, titulo, req.sesion);
         res.json({ ok: true });
       }
     );
@@ -2275,6 +2502,7 @@ app.put(['/api/buzon/:id', '/buzon/:id', '/CTI/api/buzon/:id'], (req, res) => {
         avisarBuzon('actualizacionBuzon', fila && fila.username);
         if (fila && fila.username) {
           avisarBuzon('buzonRespondido', fila.username, { username: fila.username, tipo: fila.tipo, estatus: estatus || 'REVISADO', conRespuesta: !!respuesta_admin });
+          avisos.buzonRespondido(fila, estatus || 'REVISADO', !!respuesta_admin);
         }
       });
       res.json({ success: true, message: 'Registro del buzón actualizado' });
@@ -2325,13 +2553,14 @@ app.use((err, req, res, next) => {
 process.on('unhandledRejection', (motivo) => console.error('Promesa rechazada sin atender:', motivo && motivo.stack ? motivo.stack : motivo));
 
 // Limpieza diaria de lo que ya no sirve: textos sin coincidencia viejos y archivos adjuntos sin registro en la base.
-// No toca tickets, chats, encuestas ni auditoría.
+// También los avisos de la campana con más de 60 días. No toca tickets, chats, encuestas ni auditoría.
 const DIAS_SIN_COINCIDENCIA = parseInt(process.env.LIMPIEZA_DIAS_SIN_COINCIDENCIA, 10) || 180;
 const limpiezaPeriodica = async () => {
   try {
     const r = await consulta('DELETE FROM chat_sin_coincidencia WHERE fecha < ?', [haceMinutos(DIAS_SIN_COINCIDENCIA * 1440)]);
     if (r && r.affectedRows) console.log(`Limpieza: ${r.affectedRows} textos sin coincidencia con más de ${DIAS_SIN_COINCIDENCIA} días eliminados.`);
   } catch (e) { console.error('Limpieza de textos sin coincidencia falló:', e.message); }
+  try { await avisos.limpiarViejas(haceMinutos(avisos.DIAS_CONSERVAR * 1440)); } catch (e) { console.error('Limpieza de avisos viejos falló:', e.message); }
   try {
     const registrados = await consulta('SELECT nombre_archivo FROM ticket_adjuntos');
     // Si la consulta no devuelve una lista no se borra nada: mejor dejar un archivo de más que perder uno válido

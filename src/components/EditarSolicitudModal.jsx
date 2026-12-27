@@ -1,11 +1,16 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, History, MessageSquare, Repeat2, Search, X } from 'lucide-react';
+import { ArrowLeft, ChevronRight, History, MessageSquare, Repeat2, RotateCcw, Search, X } from 'lucide-react';
 import { useAvisos } from './Avisos';
 import EscCierra from './EscCierra';
 import EtiquetaEstatus from './EtiquetaEstatus';
+import EtiquetaPrioridad from './EtiquetaPrioridad';
+import AvanceSolicitud from './AvanceSolicitud';
+import NotasInternas from './NotasInternas';
 import { EstadoVacio, Esqueleto } from './Estados';
 import { calcularSLA, describirSla, parsearFechaLocal } from '../utils/sla';
 import { tipoEstatus } from '../utils/estatus';
+import { PRIORIDADES, esPrioritaria, prioridadDe } from '../utils/prioridad';
+import { puedeReabrir } from '../utils/seguimiento';
 import { fechaLegible, fechaDeTicket } from '../utils/fechas';
 import { nombrePresentable, nombreSiEstaEnMayusculas, normalizarTexto, textoDeCatalogo } from '../utils/texto';
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO, BOTON_ICONO, CAMPO, ETIQUETA } from '../utils/estilos';
@@ -13,12 +18,17 @@ import { BOTON_PRIMARIO, BOTON_SECUNDARIO, BOTON_ICONO, CAMPO, ETIQUETA } from '
 const ESTATUS = { abierto: 'Abierto', proceso: 'En Proceso', cerrado: 'Cerrado' };
 const COLOR_ESTATUS = { Abierto: 'bg-green-500', 'En Proceso': 'bg-orange-500', Cerrado: 'bg-red-500' };
 const ACCIONES = {
-  CREADO: 'Ticket creado', CAMBIO_ESTATUS: 'Cambio de estado', ASIGNACION: 'Asignación', EDICION: 'Edición', EDICION_MASIVA: 'Edición en grupo', CIERRE_AUTOMATICO: 'Cierre automático', ELIMINADO: 'Eliminado',
+  CREADO: 'Ticket creado', CAMBIO_ESTATUS: 'Cambio de estado', ASIGNACION: 'Asignación', EDICION: 'Edición', EDICION_MASIVA: 'Edición en grupo', CIERRE_AUTOMATICO: 'Cierre automático', REABIERTO: 'Reabierto por quien reportó', ELIMINADO: 'Eliminado',
   ADJUNTO: 'Archivo agregado', ADJUNTO_ELIMINADO: 'Archivo eliminado', URGENTE_FUERA_HORARIO: 'Urgente fuera de horario'
+};
+// Al guardar varias cosas juntas, el servidor las registra con la acción principal; aquí cada renglón dice lo suyo
+const tituloDeCambio = ({ accion, campo }) => {
+  const deCampo = campo === 'tecnico' ? 'ASIGNACION' : 'EDICION';
+  return ACCIONES[['CAMBIO_ESTATUS', 'ASIGNACION'].includes(accion) && campo && campo !== 'estatus' ? deCampo : accion === 'ASIGNACION' && campo === 'estatus' ? 'CAMBIO_ESTATUS' : accion] || accion;
 };
 const CAMPOS = {
   estatus: 'Estado', tecnico: 'Técnico', grupo: 'Grupo', categoria: 'Categoría', subcategoria: 'Subcategoría', elemento: 'Elemento', equipo: 'Equipo',
-  resolucion: 'Resolución', notas: 'Notas', asunto: 'Asunto', campana: 'Campaña', creador: 'Reportó', descripcion: 'Descripción'
+  resolucion: 'Resolución', notas: 'Notas', asunto: 'Asunto', campana: 'Campaña', creador: 'Reportó', descripcion: 'Descripción', prioridad: 'Prioridad', motivo: 'Motivo'
 };
 const DIAS_HISTORIAL = 90;
 
@@ -50,30 +60,30 @@ function Selector({ id, etiqueta, valor, onCambiar, opciones, vacio, presentar =
   );
 }
 
-function EditarSolicitudModal({ ticket = {}, tickets = [], user, grupos = [], usuariosPorGrupo = {}, categorias = [], cerrarAlAbrir = false, onClose, onActualizar, onAbrirChat }) {
+function EditarSolicitudModal({ ticket = {}, tickets = [], user, grupos = [], usuariosPorGrupo = {}, categorias = [], cerrarAlAbrir = false, onClose, onActualizar, onAbrirChat, onReabrir, onNotas }) {
   const { avisar, confirmar } = useAvisos();
   const esCliente = user?.role === 'client';
   const esCentinela = ticket.tipo_solicitud === 'CENTINELA' || normalizarTexto(ticket.categoria).includes('CENTINELA') || normalizarTexto(ticket.asunto).includes('[CENTINELA]');
 
-  // Valores con los que se abrió la ventana: al guardar solo se manda lo que cambió
-  const inicial = useMemo(() => {
-    const grupoTicket = esCentinela ? 'CENTINELA' : (ticket.grupo || '');
-    return {
-      estatus: ESTATUS[tipoEstatus(ticket.estatus)] || ticket.estatus || 'Abierto',
-      // «Soporte Técnico» y «SOPORTE TECNICO» son el mismo grupo: así aparecen sus técnicos
-      grupo: grupos.find(g => normalizarTexto(g) === normalizarTexto(grupoTicket)) || grupoTicket,
-      tecnico: ticket.tecnico || 'Sin Asignar',
-      categoria: ticket.categoria || '',
-      subcategoria: ticket.subcategoria || '',
-      elemento: ticket.elemento || '',
-      equipo: ticket.equipo || 'Ninguno',
-      resolucion: ticket.resolucion || ''
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const [datos, setDatos] = useState(() => (cerrarAlAbrir ? { ...inicial, estatus: 'Cerrado' } : inicial));
-  const cambiar = (nuevos) => setDatos(prev => ({ ...prev, ...nuevos }));
-  const cambios = Object.fromEntries(Object.entries(datos).filter(([campo, valor]) => valor !== inicial[campo]));
+  // Lo que dice el ticket en este momento. Llega en vivo: si otro técnico cambia algo con la ventana abierta, aquí se ve.
+  const grupoTicket = esCentinela ? 'CENTINELA' : (ticket.grupo || '');
+  const inicial = {
+    estatus: ESTATUS[tipoEstatus(ticket.estatus)] || ticket.estatus || 'Abierto',
+    // «Soporte Técnico» y «SOPORTE TECNICO» son el mismo grupo: así aparecen sus técnicos
+    grupo: grupos.find(g => normalizarTexto(g) === normalizarTexto(grupoTicket)) || grupoTicket,
+    tecnico: ticket.tecnico || 'Sin Asignar',
+    categoria: ticket.categoria || '',
+    subcategoria: ticket.subcategoria || '',
+    elemento: ticket.elemento || '',
+    equipo: ticket.equipo || 'Ninguno',
+    prioridad: prioridadDe(ticket)?.clave || '',
+    resolucion: ticket.resolucion || ''
+  };
+  // Aparte, solo lo que se tocó en esta ventana. Al guardar se manda nada más eso, así no se pisa lo que cambió alguien más.
+  const [tocado, setTocado] = useState(() => (cerrarAlAbrir ? { estatus: 'Cerrado' } : {}));
+  const cambiar = (nuevos) => setTocado(prev => ({ ...prev, ...nuevos }));
+  const datos = { ...inicial, ...tocado };
+  const cambios = Object.fromEntries(Object.entries(tocado).filter(([campo, valor]) => valor !== inicial[campo]));
   const [guardando, setGuardando] = useState(false);
   const resolucionRef = useRef(null);
 
@@ -186,6 +196,8 @@ function EditarSolicitudModal({ ticket = {}, tickets = [], user, grupos = [], us
               <div className="flex flex-wrap items-center gap-2.5 text-sm">
                 <span className="font-mono text-indigo-300">#{ticket.folio}</span>
                 <EtiquetaEstatus estatus={ticket.estatus} />
+                {!esCliente && esPrioritaria(ticket) && <EtiquetaPrioridad ticket={ticket} />}
+                {!esCliente && Number(ticket.reaperturas) > 0 && <span className="text-xs text-slate-400 inline-flex items-center gap-1"><RotateCcw size={12} strokeWidth={2} aria-hidden="true" />{Number(ticket.reaperturas) === 1 ? 'Reabierta' : `Reabierta ${ticket.reaperturas} veces`}</span>}
               </div>
               <h2 id="titulo-editar-solicitud" className="text-lg font-semibold text-white tracking-tight mt-1.5 break-words">{ticket.asunto || textoDeCatalogo(ticket.subcategoria) || 'Sin asunto'}</h2>
             </div>
@@ -208,7 +220,9 @@ function EditarSolicitudModal({ ticket = {}, tickets = [], user, grupos = [], us
 
         <form onSubmit={guardar} className="flex flex-col min-h-0 flex-1">
           <div className="px-5 sm:px-6 py-5 space-y-6 overflow-y-auto flex-1">
-            <section className="space-y-4">
+            {esCliente && <AvanceSolicitud ticket={ticket} />}
+
+            <section className={`space-y-4 ${esCliente ? 'pt-5 border-t border-slate-700' : ''}`}>
               {ticket.descripcion && <p className="text-sm text-slate-200 whitespace-pre-line break-words leading-relaxed">{ticket.descripcion}</p>}
               <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3">
                 <Dato titulo="Reportó">{nombrePresentable(ticket.creador)}</Dato>
@@ -216,10 +230,9 @@ function EditarSolicitudModal({ ticket = {}, tickets = [], user, grupos = [], us
                 <Dato titulo="Creado">{fechaDeTicket(ticket, { hora: true })}</Dato>
                 {sla
                   ? <Dato titulo="SLA" clase={sla.texto}>{sla.mensaje}</Dato>
-                  : <Dato titulo="Técnico">{normalizarTexto(ticket.tecnico) === 'SIN ASIGNAR' ? 'Por asignar' : nombrePresentable(ticket.tecnico)}</Dato>}
+                  : <Dato titulo="Equipo">{ticket.equipo}</Dato>}
                 {esCliente && (
                   <>
-                    <Dato titulo="Equipo">{ticket.equipo}</Dato>
                     <Dato titulo="Categoría">{textoDeCatalogo(ticket.categoria)}</Dato>
                     <Dato titulo="Subcategoría">{textoDeCatalogo(ticket.subcategoria)}</Dato>
                     <Dato titulo="Falla">{textoDeCatalogo(ticket.elemento)}</Dato>
@@ -241,6 +254,7 @@ function EditarSolicitudModal({ ticket = {}, tickets = [], user, grupos = [], us
                   <Selector id="editar-estatus" etiqueta="Estado" valor={datos.estatus} opciones={Object.values(ESTATUS)} presentar={(o) => (o === 'En Proceso' ? 'En proceso' : o)} onCambiar={(estatus) => cambiar({ estatus })} />
                   <Selector id="editar-grupo" etiqueta="Grupo" valor={datos.grupo} opciones={nombreGrupos} vacio="Elige un grupo" onCambiar={(grupo) => cambiar({ grupo })} />
                   <Selector id="editar-tecnico" etiqueta="Técnico" valor={datos.tecnico} opciones={['Sin Asignar', ...tecnicos]} presentar={(o) => (o === 'Sin Asignar' ? 'Sin asignar' : nombrePresentable(o))} onCambiar={asignarTecnico} />
+                  <Selector id="editar-prioridad" etiqueta="Prioridad" valor={datos.prioridad} opciones={PRIORIDADES.map(p => p.clave)} vacio={inicial.prioridad ? undefined : 'Sin definir'} presentar={(o) => PRIORIDADES.find(p => p.clave === o)?.texto || o} onCambiar={(prioridad) => cambiar({ prioridad })} />
                   {!esCentinela && (
                     <>
                       <Selector id="editar-categoria" etiqueta="Categoría" valor={datos.categoria} opciones={activos(categorias).map(c => c.nombre)} vacio="Elige una categoría" onCambiar={(categoria) => cambiar({ categoria, subcategoria: '', elemento: '' })} />
@@ -270,12 +284,17 @@ function EditarSolicitudModal({ ticket = {}, tickets = [], user, grupos = [], us
                   <textarea id="editar-resolucion" ref={resolucionRef} rows="3" value={datos.resolucion} autoFocus={cerrarAlAbrir} onChange={(e) => cambiar({ resolucion: e.target.value })}
                     placeholder="Qué se hizo para dejarlo funcionando. El cliente también lo ve." className={`${CAMPO} resize-none`} />
                 </div>
+
+                <NotasInternas folio={ticket.folio} notas={Array.isArray(ticket.notas) ? ticket.notas : []} user={user} onCambiar={(notas) => onNotas(ticket.folio, notas)} />
               </>
             )}
           </div>
 
           <footer className="flex justify-end gap-2 px-5 sm:px-6 py-4 border-t border-slate-700 shrink-0">
             <button type="button" onClick={cerrar} className={BOTON_SECUNDARIO}>{esCliente ? 'Cerrar' : 'Cancelar'}</button>
+            {esCliente && onReabrir && puedeReabrir(ticket) && (
+              <button type="button" onClick={() => onReabrir(ticket)} className={BOTON_PRIMARIO}><RotateCcw size={15} strokeWidth={2} aria-hidden="true" /> Reabrir</button>
+            )}
             {!esCliente && (
               <button type="submit" disabled={guardando || Object.keys(cambios).length === 0} className={BOTON_PRIMARIO}>
                 {guardando ? 'Guardando…' : cambios.estatus === 'Cerrado' ? 'Cerrar ticket' : 'Guardar cambios'}
@@ -321,7 +340,7 @@ function EditarSolicitudModal({ ticket = {}, tickets = [], user, grupos = [], us
                     <li key={a.id} className="relative pl-5">
                       <span className="absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full bg-indigo-500 ring-4 ring-slate-800" aria-hidden="true" />
                       <p className="text-sm text-white">
-                        {ACCIONES[a.accion] || a.accion}
+                        {tituloDeCambio(a)}
                         <span className="text-xs text-slate-400 ml-2">{nombreSiEstaEnMayusculas(a.usuario)} · {fechaLegible(a.fecha, { hora: true })}</span>
                       </p>
                       {a.campo && (

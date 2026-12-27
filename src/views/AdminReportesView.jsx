@@ -13,9 +13,11 @@ import Ventana from '../components/Ventana';
 import { EstadoVacio } from '../components/Estados';
 import EtiquetaEstatus from '../components/EtiquetaEstatus';
 import { parsearFechaLocal, calcularSLA, esTicketCerrado, META_SLA, semaforoCumplimiento, ESTILOS_SEMAFORO } from '../utils/sla';
-import { claveFecha } from '../utils/metricas';
+import { claveFecha, formatearMinutos } from '../utils/metricas';
 import { normalizarTexto, nombrePresentable, textoDeCatalogo } from '../utils/texto';
 import { fechaDeTicket } from '../utils/fechas';
+import { minutosPrimeraAtencion, promedioPrimeraAtencion } from '../utils/seguimiento';
+import { textoPrioridad } from '../utils/prioridad';
 import { resumenEncuestas } from '../utils/encuestas';
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO, CAMPO, ETIQUETA } from '../utils/estilos';
 
@@ -191,6 +193,10 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
   const cumplimientoSla = cerradosPeriodo.length > 0 ? Math.round((cumplidosPeriodo / cerradosPeriodo.length) * 100) : null;
   const estiloSla = ESTILOS_SEMAFORO[semaforoCumplimiento(cumplimientoSla)];
 
+  // Qué tan rápido se toman y cuántas regresan. Las dos se miden desde que existe el dato: las anteriores no lo tienen.
+  const primeraAtencion = promedioPrimeraAtencion(ticketsFiltrados);
+  const reabiertas = ticketsFiltrados.filter(t => Number(t.reaperturas) > 0).length;
+
   // Nodo activo a consultar (prioriza el input de texto libre si se escribió algo, de lo contrario usa el select)
   const nodoActivo = (busquedaNodoTexto.trim() !== '' ? busquedaNodoTexto.trim() : nodoSeleccionadoHistorial);
 
@@ -252,6 +258,7 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
       { titulo: 'Folio', valor: t => t.folio },
       { titulo: 'Fecha', valor: t => t.fecha },
       { titulo: 'Estatus', valor: t => t.estatus },
+      { titulo: 'Prioridad', valor: textoPrioridad },
       { titulo: 'Campaña', valor: t => t.campana },
       { titulo: 'Categoría', valor: t => t.categoria },
       { titulo: 'Subcategoría', valor: t => t.subcategoria },
@@ -261,7 +268,9 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
       { titulo: 'Asunto', valor: t => t.asunto },
       { titulo: 'Resolución', valor: t => t.resolucion },
       { titulo: 'Creado', valor: t => t.created_at },
-      { titulo: 'Cerrado / Actualizado', valor: t => t.updated_at }
+      { titulo: 'Cerrado / Actualizado', valor: t => t.updated_at },
+      { titulo: 'Primera atención (min)', valor: t => minutosPrimeraAtencion(t) ?? '' },
+      { titulo: 'Veces reabierta', valor: t => Number(t.reaperturas) || 0 }
     ], 'reporte_tickets');
     setExportAbierto(false);
   };
@@ -358,7 +367,7 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
       </div>
 
       {/* TARJETAS DE MÉTRICAS PRINCIPALES */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 print:grid-cols-6 print:*:break-inside-avoid gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 print:grid-cols-4 print:*:break-inside-avoid gap-4">
         <div className="bg-slate-800 border border-slate-700 p-4 sm:p-5 rounded-2xl">
           <p className="text-slate-400 text-xs font-medium">Creadas</p>
           <p className="text-3xl font-semibold text-white mt-2 tabular-nums">{totalTickets}</p>
@@ -383,6 +392,16 @@ export default function AdminReportesView({ historial, categorias = [], tickets 
           <p className="text-slate-400 text-xs font-medium">Cumplimiento de SLA</p>
           <p className="text-3xl font-semibold text-white mt-2 tabular-nums">{cumplimientoSla === null ? '—' : `${cumplimientoSla}%`}</p>
           <p className="text-xs text-slate-400 mt-1">Meta {META_SLA}% · <span className={cumplimientoSla === null ? '' : estiloSla.texto}>{estiloSla.leyenda}</span></p>
+        </div>
+        <div className="bg-slate-800 border border-slate-700 p-4 sm:p-5 rounded-2xl">
+          <p className="text-slate-400 text-xs font-medium">Primera atención</p>
+          <p className="text-3xl font-semibold text-white mt-2 tabular-nums">{primeraAtencion.minutos === null ? '—' : formatearMinutos(primeraAtencion.minutos)}</p>
+          <p className="text-xs text-slate-400 mt-1">{primeraAtencion.minutos === null ? 'Aún no hay datos en el periodo' : `En promedio, hasta que un técnico la toma (${primeraAtencion.tickets})`}</p>
+        </div>
+        <div className="bg-slate-800 border border-slate-700 p-4 sm:p-5 rounded-2xl">
+          <p className="text-slate-400 text-xs font-medium">Reabiertas</p>
+          <p className="text-3xl font-semibold text-white mt-2 tabular-nums">{reabiertas}</p>
+          <p className="text-xs text-slate-400 mt-1">Volvieron a fallar después de cerrarse</p>
         </div>
         <div className="bg-slate-800 border border-slate-700 p-4 sm:p-5 rounded-2xl">
           <p className="text-slate-400 text-xs font-medium">Satisfacción promedio</p>

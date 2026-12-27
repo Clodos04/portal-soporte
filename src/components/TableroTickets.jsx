@@ -3,6 +3,8 @@ import { nombrePresentable, textoDeCatalogo } from '../utils/texto';
 import { calcularSLA, describirSla } from '../utils/sla';
 import { fechaDeTicket } from '../utils/fechas';
 import { tipoEstatus } from '../utils/estatus';
+import { esPrioritaria } from '../utils/prioridad';
+import EtiquetaPrioridad from './EtiquetaPrioridad';
 
 // Tablero tipo Kanban: una columna por estatus. Los técnicos arrastran una tarjeta para cambiar el estatus.
 
@@ -88,6 +90,7 @@ function TableroTickets({ tickets, categorias, puedeMover, onAbrir, onMover, fol
                         </span>
                       )}
                     </div>
+                    {mostrarSla && col.clave !== 'cerrado' && esPrioritaria(t) && <p className="mt-1.5"><EtiquetaPrioridad ticket={t} /></p>}
                     <p className="text-sm text-white mt-1.5 line-clamp-2">{t.asunto || textoDeCatalogo(t.subcategoria) || 'Sin asunto'}</p>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-slate-400">
                       <span>{nombrePresentable(t.creador) || 'Sin solicitante'}</span>

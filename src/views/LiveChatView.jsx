@@ -7,6 +7,8 @@ import { EstadoVacio, Esqueleto } from '../components/Estados';
 import { useAvisos } from '../components/Avisos';
 import { sinEmojis, nombrePresentable, nombreSiEstaEnMayusculas } from '../utils/texto';
 import { esTicketCerrado } from '../utils/sla';
+import { DIAS_PARA_REABRIR, puedeReabrir } from '../utils/seguimiento';
+import { sonar } from '../utils/sonido';
 import { reportesPreviosDelEquipo, esEquipoReincidente, DIAS_REINCIDENCIA } from '../utils/reincidencia';
 
 const MENSAJE_SOLUCIONADO = '¡Ya quedó solucionado, muchas gracias!';
@@ -33,8 +35,7 @@ const extraerTextoYOpciones = (textoCrudo = '') => {
 
 const reproducirAlertaChat = (remitente, textoMensaje) => {
   const { textoLimpio } = extraerTextoYOpciones(textoMensaje);
-  const audio = new Audio('/Sonidos/minecraft_exp.mp3');
-  audio.play().catch(err => console.log("Audio bloqueado por el navegador:", err));
+  sonar();
 
   if ("Notification" in window && Notification.permission === "granted") {
     new Notification(`Nuevo mensaje de ${remitente}`, { body: sinEmojis(textoLimpio), icon: "/favicon.svg" });
@@ -45,7 +46,7 @@ const mismaPersona = (a, b) => String(a || '').trim().toLowerCase() === String(b
 
 function LiveChatView({
   folio, user, ticket, tickets = [], estadisticasEncuestas = [], senalActualizacion = 0,
-  onFinalizarChat, onAbrirTicket, onTomarTicket, onNuevaSolicitud, onCalificar
+  onFinalizarChat, onAbrirTicket, onTomarTicket, onNuevaSolicitud, onCalificar, onReabrir
 }) {
   const { avisar } = useAvisos();
   const [mensajes, setMensajes] = useState([]);
@@ -132,6 +133,7 @@ function LiveChatView({
   const esSoporte = user?.role === 'support';
   const tecnico = ticket?.tecnico && !mismaPersona(ticket.tecnico, 'Sin Asignar') ? ticket.tecnico : '';
   const cerrado = !!ticket && esTicketCerrado(ticket);
+  const sePuedeReabrir = !!onReabrir && puedeReabrir(ticket);
   const esMiSolicitud = !esSoporte || mismaPersona(ticket?.creador, miNombre);
   const previosEquipo = esSoporte && ticket ? reportesPreviosDelEquipo(ticket, tickets) : null;
   const yaCalificado = estadisticasEncuestas.some(e => String(e.folio || '').trim() === String(folio || '').trim());
@@ -264,14 +266,17 @@ function LiveChatView({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 sm:px-5 py-3 bg-slate-800 border-t border-slate-700 shrink-0" role="status">
           <Lock size={16} strokeWidth={1.75} className="shrink-0 text-slate-400" aria-hidden="true" />
           <p className="flex-1 min-w-[14rem] text-sm text-slate-300">
-            {esSoporte ? 'Este ticket está cerrado: el asistente ya no contesta aquí.' : 'Esta solicitud está cerrada. Si el problema sigue, crea una nueva para que se atienda.'}
+            {esSoporte ? 'Este ticket está cerrado: el asistente ya no contesta aquí.' : sePuedeReabrir ? `Esta solicitud está cerrada. Si la falla sigue, puedes reabrirla durante los ${DIAS_PARA_REABRIR} días siguientes.` : 'Esta solicitud está cerrada. Si el problema sigue, crea una nueva para que se atienda.'}
           </p>
           {!esSoporte && (
             <div className="flex flex-wrap gap-2">
               {!yaCalificado && onCalificar && (
                 <button type="button" onClick={() => onCalificar(ticket)} className={botonSecundario}>Calificar atención</button>
               )}
-              {onNuevaSolicitud && (
+              {sePuedeReabrir && (
+                <button type="button" onClick={() => onReabrir(ticket)} className={`${boton} bg-indigo-600 hover:bg-indigo-500 text-white`}>Reabrir</button>
+              )}
+              {!sePuedeReabrir && onNuevaSolicitud && (
                 <button type="button" onClick={onNuevaSolicitud} className={`${boton} bg-indigo-600 hover:bg-indigo-500 text-white`}>Nueva solicitud</button>
               )}
             </div>

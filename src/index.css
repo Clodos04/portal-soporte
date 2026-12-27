@@ -89,13 +89,13 @@ body {
   --color-slate-50:  #0f172a;
 
   /* Ajuste de acentos para máxima legibilidad sobre fondo blanco */
-  --color-indigo-300: #5e6ad2;
+  --color-indigo-300: #4c56b0;
   --color-indigo-400: #4c56b0;
   --color-purple-300: #5e6ad2;
   --color-purple-400: #4c56b0;
-  --color-emerald-400: #059669;
-  --color-amber-400: #d97706;
-  --color-red-400: #dc2626;
+  --color-emerald-400: #046b4b;
+  --color-amber-400: #a54a07;
+  --color-red-400: #b91c1c;
   /* Variantes claras de texto: sobre fondo blanco necesitan un tono más oscuro para leerse (≥4.5:1) */
   --color-red-200: #991b1b;
   --color-red-300: #b91c1c;
@@ -112,6 +112,7 @@ body {
 
 /* =========================================================
    CORRECCIÓN DE TEXTOS BLANCOS (text-white) EN MODO CLARO
+   Solo se quedan blancos sobre un color sólido; sobre uno translúcido (bg-…-500/10) no se leerían.
    Convierte títulos, números y textos blancos a oscuro (#0f172a),
    pero respeta el blanco en botones y badges de colores vivos.
    ========================================================= */
@@ -120,19 +121,19 @@ body {
 }
 
 /* Mantener texto blanco en botones y etiquetas con fondo de color sólido */
-.light-mode [class*="bg-indigo-5"] .text-white,
-.light-mode [class*="bg-indigo-6"] .text-white,
-.light-mode [class*="bg-emerald-5"] .text-white,
-.light-mode [class*="bg-emerald-6"] .text-white,
-.light-mode [class*="bg-green-5"] .text-white,
-.light-mode [class*="bg-green-6"] .text-white,
-.light-mode [class*="bg-red-5"] .text-white,
-.light-mode [class*="bg-red-6"] .text-white,
-.light-mode [class*="bg-orange-5"] .text-white,
-.light-mode [class*="bg-amber-5"] .text-white,
-.light-mode [class*="bg-blue-5"] .text-white,
-.light-mode [class*="bg-blue-6"] .text-white,
-.light-mode [class*="bg-purple-6"] .text-white,
+.light-mode [class*="bg-indigo-5"]:not([class*="bg-indigo-500/"]) .text-white,
+.light-mode [class*="bg-indigo-6"]:not([class*="bg-indigo-600/"]) .text-white,
+.light-mode [class*="bg-emerald-5"]:not([class*="bg-emerald-500/"]) .text-white,
+.light-mode [class*="bg-emerald-6"]:not([class*="bg-emerald-600/"]) .text-white,
+.light-mode [class*="bg-green-5"]:not([class*="bg-green-500/"]) .text-white,
+.light-mode [class*="bg-green-6"]:not([class*="bg-green-600/"]) .text-white,
+.light-mode [class*="bg-red-5"]:not([class*="bg-red-500/"]) .text-white,
+.light-mode [class*="bg-red-6"]:not([class*="bg-red-600/"]) .text-white,
+.light-mode [class*="bg-orange-5"]:not([class*="bg-orange-500/"]) .text-white,
+.light-mode [class*="bg-amber-5"]:not([class*="bg-amber-500/"]) .text-white,
+.light-mode [class*="bg-blue-5"]:not([class*="bg-blue-500/"]) .text-white,
+.light-mode [class*="bg-blue-6"]:not([class*="bg-blue-600/"]) .text-white,
+.light-mode [class*="bg-purple-6"]:not([class*="bg-purple-600/"]) .text-white,
 .light-mode .text-white[class*="bg-indigo-5"],
 .light-mode .text-white[class*="bg-indigo-6"],
 .light-mode .text-white[class*="bg-emerald-5"],

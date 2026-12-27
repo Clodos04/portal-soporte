@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Home, Ticket, Inbox, ClipboardCheck, Bot, BarChart3, UserCog, Users, FolderTree, Megaphone, BookOpen, Plus, CornerDownLeft } from 'lucide-react';
 import EtiquetaEstatus from './EtiquetaEstatus';
+import { buscarArticulos } from '../utils/ayuda';
 
-// Buscador global (Ctrl + K): saltar a una pantalla o abrir un ticket por folio, asunto, usuario o equipo.
+// Buscador global (Ctrl + K): saltar a una pantalla, abrir un ticket (folio, asunto, usuario o equipo) o un artículo de ayuda.
 
 const sinAcentos = (t = '') => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-function Buscador({ abierto, onCerrar, user, tickets = [], onIrAVista, onAbrirTicket }) {
+function Buscador({ abierto, onCerrar, user, tickets = [], articulos = [], onIrAVista, onAbrirTicket, onAbrirArticulo }) {
   const [consulta, setConsulta] = useState('');
   const [indice, setIndice] = useState(0);
   const inputRef = useRef(null);
@@ -18,9 +19,9 @@ function Buscador({ abierto, onCerrar, user, tickets = [], onIrAVista, onAbrirTi
       { id: 'inicio', texto: 'Inicio', icono: Home },
       { id: 'solicitudes', texto: 'Solicitudes', icono: Ticket },
       { id: 'nueva-solicitud', texto: 'Nueva solicitud', icono: Plus },
+      { id: 'ayuda', texto: 'Centro de ayuda', icono: BookOpen },
       { id: 'buzon', texto: 'Buzón de sugerencias', icono: Inbox }
     ];
-    if (user?.role === 'client') base.push({ id: 'guia-tickets', texto: 'Guía de ayuda', icono: BookOpen });
     if (esAdmin) {
       base.push(
         { id: 'actividades', texto: 'Actividades', icono: ClipboardCheck },
@@ -33,7 +34,7 @@ function Buscador({ abierto, onCerrar, user, tickets = [], onIrAVista, onAbrirTi
       );
     }
     return base;
-  }, [esAdmin, user?.role]);
+  }, [esAdmin]);
 
   const resultados = useMemo(() => {
     const q = sinAcentos(consulta.trim());
@@ -50,8 +51,13 @@ function Buscador({ abierto, onCerrar, user, tickets = [], onIrAVista, onAbrirTi
       ? lista.filter(t => [t.folio, t.asunto, t.creador, t.equipo, t.categoria, t.subcategoria, t.tecnico].some(c => sinAcentos(c).includes(q))).slice(0, 6)
       : lista.slice(0, 4);
 
-    return [...vistas, ...encontrados.map(t => ({ tipo: 'ticket', id: `t-${t.folio}`, ticket: t }))];
-  }, [consulta, destinos, tickets, esAdmin, user?.name]);
+    const ayuda = q.length > 2 ? buscarArticulos(articulos, consulta).slice(0, 4) : [];
+    return [
+      ...vistas,
+      ...encontrados.map(t => ({ tipo: 'ticket', id: `t-${t.folio}`, ticket: t })),
+      ...ayuda.map(a => ({ tipo: 'articulo', id: `a-${a.id}`, articulo: a }))
+    ];
+  }, [consulta, destinos, tickets, articulos, esAdmin, user?.name]);
 
   useEffect(() => {
     if (abierto) {
@@ -69,6 +75,7 @@ function Buscador({ abierto, onCerrar, user, tickets = [], onIrAVista, onAbrirTi
     if (!r) return;
     onCerrar();
     if (r.tipo === 'vista') onIrAVista(r.id);
+    else if (r.tipo === 'articulo') onAbrirArticulo(r.articulo.id);
     else onAbrirTicket(r.ticket);
   };
 
@@ -80,6 +87,7 @@ function Buscador({ abierto, onCerrar, user, tickets = [], onIrAVista, onAbrirTi
   };
 
   const indiceTickets = resultados.findIndex(r => r.tipo === 'ticket');
+  const indiceAyuda = resultados.findIndex(r => r.tipo === 'articulo');
 
   return (
     <div className="fixed inset-0 z-[80] bg-slate-950/70 flex items-start justify-center pt-[12vh] px-4" onClick={onCerrar}>
@@ -97,9 +105,9 @@ function Buscador({ abierto, onCerrar, user, tickets = [], onIrAVista, onAbrirTi
             ref={inputRef}
             value={consulta}
             onChange={(e) => setConsulta(e.target.value)}
-            aria-label="Buscar una pantalla o un ticket"
-            placeholder="Busca una pantalla o un ticket (folio, asunto, equipo…)"
-            className="flex-1 bg-transparent py-4 text-sm text-white placeholder-slate-500 outline-none"
+            aria-label="Buscar una pantalla, un ticket o un artículo de ayuda"
+            placeholder="Busca una pantalla, un ticket o cómo resolver algo…"
+            className="flex-1 bg-transparent py-4 text-sm text-white placeholder-slate-500 !outline-none"
           />
           <kbd className="text-[11px] font-mono text-slate-500 border border-slate-700 rounded px-1.5 py-0.5">Esc</kbd>
         </div>
@@ -113,6 +121,7 @@ function Buscador({ abierto, onCerrar, user, tickets = [], onIrAVista, onAbrirTi
               <React.Fragment key={r.id}>
                 {i === 0 && r.tipo === 'vista' && <p className="px-3 pt-1 pb-1.5 text-xs font-medium text-slate-500">Ir a</p>}
                 {i === indiceTickets && <p className="px-3 pt-3 pb-1.5 text-xs font-medium text-slate-500">Tickets</p>}
+                {i === indiceAyuda && <p className="px-3 pt-3 pb-1.5 text-xs font-medium text-slate-500">Ayuda</p>}
                 <button
                   role="option"
                   aria-selected={activo}
@@ -124,6 +133,11 @@ function Buscador({ abierto, onCerrar, user, tickets = [], onIrAVista, onAbrirTi
                     <>
                       <r.icono size={16} strokeWidth={1.75} className="text-slate-400 shrink-0" />
                       <span className="flex-1">{r.texto}</span>
+                    </>
+                  ) : r.tipo === 'articulo' ? (
+                    <>
+                      <BookOpen size={16} strokeWidth={1.75} className="text-slate-400 shrink-0" />
+                      <span className="flex-1 truncate">{r.articulo.titulo}</span>
                     </>
                   ) : (
                     <>

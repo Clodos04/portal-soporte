@@ -47,7 +47,7 @@ function FormularioUsuario({ usuario, campanas, grupos, onGuardar, onCancelar })
   const alternarGrupo = (g) => setDatos(prev => ({ ...prev, gruposAsignados: prev.gruposAsignados.includes(g) ? prev.gruposAsignados.filter(x => x !== g) : [...prev.gruposAsignados, g] }));
 
   const opcionesCampana = [...new Set([...AREAS, ...campanas, datos.campana].filter(Boolean))];
-  // Los tickets se ligan a la persona por nombre y apellido paterno: si cambian, sus tickets anteriores dejan de ser «suyos»
+  // Los tickets se ligan a la persona por nombre y apellido paterno: al cambiarlos, el servidor actualiza también lo que ya tenía
   const cambiaNombre = usuario && normalizarTexto(`${datos.nombre} ${datos.paterno}`) !== normalizarTexto(`${usuario.nombre} ${usuario.paterno}`);
 
   const guardar = async (e) => {
@@ -77,8 +77,8 @@ function FormularioUsuario({ usuario, campanas, grupos, onGuardar, onCancelar })
           <Campo id="usuario-materno" etiqueta="Apellido materno"><input id="usuario-materno" type="text" autoComplete="off" value={datos.materno} onChange={cambiar('materno')} className={CAMPO} /></Campo>
         </div>
         {cambiaNombre && (
-          <p role="status" className="text-sm text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-4 py-3">
-            Si cambias el nombre o el apellido paterno, esta persona dejará de ver las solicitudes que ya tenía: quedan guardadas con el nombre anterior.
+          <p role="status" className="text-sm text-slate-200 bg-indigo-500/10 border border-indigo-500/30 rounded-lg px-4 py-3">
+            Sus solicitudes, chats y actividades también cambiarán al nombre nuevo, para que las siga viendo.
           </p>
         )}
 

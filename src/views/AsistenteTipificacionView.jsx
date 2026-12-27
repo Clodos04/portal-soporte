@@ -6,6 +6,7 @@ import { BOTON_PRIMARIO, BOTON_SECUNDARIO, BOTON_ICONO, CAMPO, ETIQUETA } from '
 import { SelectorEquipos, CampoArchivo } from '../components/CamposSolicitud';
 import { useAvisos } from '../components/Avisos';
 import EscCierra from '../components/EscCierra';
+import ArticulosSugeridos from '../components/ArticulosSugeridos';
 
 // Fallas que se ofrecen en un reporte Centinela según el componente. El texto se guarda tal cual en el ticket.
 const DANIO_FISICO = 'Daño Físico';
@@ -51,7 +52,7 @@ function Opcion({ titulo, descripcion, icono: Icono, onClick }) {
   );
 }
 
-function AsistenteTipificacionView({ categorias = [], campanas = [], equipos = [], user, onGuardarTicket, onCancelar }) {
+function AsistenteTipificacionView({ categorias = [], campanas = [], equipos = [], user, articulos = [], onVotarArticulo, onResuelto, onGuardarTicket, onCancelar }) {
   const { avisar, confirmar } = useAvisos();
   const [pasos, setPasos] = useState(['tipo']); // recorrido hecho: «Atrás» regresa un paso
   const paso = pasos[pasos.length - 1];
@@ -271,6 +272,7 @@ function AsistenteTipificacionView({ categorias = [], campanas = [], equipos = [
 
         {paso === 'detalles' && (
           <div className="space-y-4">
+            {!esCentinela && <ArticulosSugeridos articulos={articulos} texto={`${categoria?.nombre || ''} ${subcategoria?.nombre || ''} ${elemento?.nombre || ''} ${asunto} ${descripcion}`} onVotar={onVotarArticulo} onResuelto={onResuelto} />}
             <div className="grid sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="asistente-campana" className={ETIQUETA}>Campaña</label>
